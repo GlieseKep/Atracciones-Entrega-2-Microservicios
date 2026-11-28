@@ -2,8 +2,23 @@ import { Link } from 'react-router-dom';
 import { catalogApi, operationsApi, supportApi, systemHealth, usersApi } from '@/api/admin';
 import { Badge } from '@/components/common/Badge';
 import { useAsync } from '@/hooks/useAsync';
+import { usePolling } from '@/hooks/usePolling';
 
 const one = { page: 1, limit: 1 };
+
+/** Los totales se consultan en segundo plano cada 5 s (reservas confirmadas/canceladas, pagos, pedidos). */
+const COUNTS_POLL_MS = 5000;
+
+type Counts = Record<'users' | 'published' | 'confirmed' | 'cancelled' | 'paidOrders' | 'createdOrders' | 'approved' | 'rejected' | 'pending' | 'unread', number | null>;
+
+/**
+ * Polling silencioso: un total que falla en segundo plano conserva el último valor mostrado; si ningún total
+ * cambió, se devuelve `prev` y no se vuelve a pintar.
+ */
+function mergeCounts(prev: Counts, next: Counts): Counts {
+  const merged = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v ?? prev[k as keyof Counts]])) as Counts;
+  return (Object.keys(merged) as (keyof Counts)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
+}
 
 /** Total de un listado; `null` si ese servicio no respondió (el resto del tablero sigue funcionando). */
 const countOf = (load: Promise<{ total: number }>) => load.then((r) => r.total).catch(() => null);
@@ -12,8 +27,8 @@ const show = (value: number | null) => (value === null ? 'No disponible' : value
 
 /** Indicadores con los totales de cada servicio: no hay un servicio de agregados. */
 export default function AdminDashboardPage() {
-  const counts = useAsync(
-    async (signal) => {
+  const counts = usePolling(
+    async (signal): Promise<Counts> => {
       const [users, published, confirmed, cancelled, paidOrders, createdOrders, approved, rejected, pending, unread] = await Promise.all([
         countOf(usersApi.list(one, signal)),
         countOf(catalogApi.list({ ...one, estado: 'PUBLICADA' }, signal)),
@@ -29,6 +44,7 @@ export default function AdminDashboardPage() {
       return { users, published, confirmed, cancelled, paidOrders, createdOrders, approved, rejected, pending, unread };
     },
     [],
+    { intervalMs: COUNTS_POLL_MS, merge: mergeCounts },
   );
   const health = useAsync((signal) => systemHealth(signal), []);
   const c = counts.data;

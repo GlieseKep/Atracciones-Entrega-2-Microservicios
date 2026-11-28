@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -28,6 +28,7 @@ import { OrderStatusBadge, ReservationStatusBadge } from '@/components/profile/S
 import { photoAt } from '@/features/content/photos';
 import { useAsync } from '@/hooks/useAsync';
 import { useAttraction } from '@/hooks/useAttractions';
+import { usePolling } from '@/hooks/usePolling';
 import { useCancelReservation } from '@/hooks/useReservations';
 import { useUiStore } from '@/stores/uiStore';
 import type { Reservation } from '@/types/booking';
@@ -42,6 +43,9 @@ import { cancelReasonSchema, type CancelReasonValues } from '@/utils/validation'
  * Solo reservas `CONFIRMED` (web o Booking), sin check-in y con al menos 24 horas antes del turno: reembolso del 100 % y
  * los cupos vuelven al turno.
  */
+/** La reserva se consulta en segundo plano cada 5 s. */
+const RESERVATION_POLL_MS = 5000;
+
 const canCancel = (r: Reservation) => r.status === 'CONFIRMED' && withinCancellationWindow(r.date, r.time);
 /** Confirmada, pero ya a menos de 24 horas del turno: en lugar del botón va el aviso. */
 const pastDeadline = (r: Reservation) => r.status === 'CONFIRMED' && !withinCancellationWindow(r.date, r.time);
@@ -66,6 +70,19 @@ const TICKET_LABEL: Record<string, string> = {
 export default function ReservationDetailPage() {
   const { reservationId = '' } = useParams();
   const reservation = useAsync((signal) => getReservation(reservationId, signal), [reservationId]);
+  // La reserva se vuelve a leer en segundo plano (cancelación desde el panel o Booking, check-in del guía).
+  const live = usePolling((signal) => getReservation(reservationId, signal), [reservationId], {
+    intervalMs: RESERVATION_POLL_MS,
+    enabled: !!reservation.data,
+  });
+  const { setData } = reservation;
+  const shown = reservation.data;
+  useEffect(() => {
+    const next = live.status === 'success' ? live.data : undefined;
+    if (next && shown && next.reservation_id === shown.reservation_id && JSON.stringify(next) !== JSON.stringify(shown)) setData(next);
+    // Solo cuando llega una lectura nueva: así una lectura previa no pisa lo que dejó la cancelación.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live.status, live.data]);
   const ordNumero = reservation.data?.external_order_id;
   const order = useAsync(
     (signal) => getOrder(ordNumero!, signal),
@@ -254,6 +271,8 @@ export default function ReservationDetailPage() {
         reservationId={r.reservation_id}
         onCancelled={(updated) => {
           reservation.setData(updated);
+          // Descarta una lectura de fondo en curso (traería el estado previo) y vuelve a leer ya.
+          live.retry();
           setCancelOpen(false);
           setCancelled(updated);
         }}

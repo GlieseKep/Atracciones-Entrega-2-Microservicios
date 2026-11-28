@@ -11,6 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePolling } from '@/hooks/usePolling';
 import type { BookingNotificationStatus, CheckinResult, Reservation } from '@/types/booking';
 import { canCheckIn, formatDate } from '@/utils/dates';
+import { mergeById } from '@/utils/diff';
 import { CheckinForm, checkinMessage } from './CheckinForm';
 
 /** La reserva elegida se consulta en segundo plano cada 5 s. */
@@ -114,6 +115,8 @@ export default function AdminCheckinPage() {
   const [searching, setSearching] = useState(false);
 
   const [matches, setMatches] = useState<Reservation[]>([]);
+  // Texto de la búsqueda con varios resultados: mientras la lista se muestra, se repite en segundo plano.
+  const [matchQuery, setMatchQuery] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [result, setResult] = useState<CheckinResult | null>(null);
 
@@ -134,10 +137,22 @@ export default function AdminCheckinPage() {
     );
   }, [live.status, live.data]);
 
+  // La lista de resultados también se vuelve a consultar cada 5 s: solo cambian las filas cuyo estado cambió.
+  const liveMatches = usePolling((signal) => operationsApi.reservations({ q: matchQuery!, page: 1, limit: 20 }, signal), [matchQuery], {
+    intervalMs: RESERVATION_POLL_MS,
+    enabled: !!matchQuery,
+  });
+  useEffect(() => {
+    const next = liveMatches.status === 'success' ? liveMatches.data : undefined;
+    if (!next) return;
+    setMatches((current) => (current.length === 0 ? current : mergeById(current, next.items, (r) => r.reservation_id, { keepMissing: true })));
+  }, [liveMatches.status, liveMatches.data]);
+
   function select(found: Reservation, scannedVoucher: string | null) {
     setReservation(found);
     setVoucher(scannedVoucher);
     setMatches([]);
+    setMatchQuery(null);
   }
 
   /** Con un QR, la reserva es esa; con texto, puede haber varias del mismo titular y se elige una. */
@@ -145,6 +160,7 @@ export default function AdminCheckinPage() {
     setLookupError(null);
     setReservation(null);
     setMatches([]);
+    setMatchQuery(null);
     setResult(null);
     setRefreshError(null);
     if (!value.trim()) return;
@@ -157,7 +173,10 @@ export default function AdminCheckinPage() {
       const { items } = await operationsApi.reservations({ q: value.trim(), page: 1, limit: 20 });
       if (items.length === 0) setLookupError('No encontramos reservas con ese código, cédula o correo.');
       else if (items.length === 1) select(items[0], null);
-      else setMatches(items);
+      else {
+        setMatches(items);
+        setMatchQuery(value.trim());
+      }
     } catch (error) {
       setLookupError(checkinMessage(error));
     } finally {
