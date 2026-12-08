@@ -1,7 +1,7 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 import * as Crypto from 'expo-crypto';
-import { API_V3, ERROR_CONFIGURACION, GRAPHQL_URL, TIMEOUT_LECTURA_MS } from '../config';
-import { aApiError, ApiError, desdeGraphql } from './errors';
+import { API_V3, ERROR_CONFIGURACION, MOBILE_V1, TIMEOUT_LECTURA_MS } from '../config';
+import { aApiError, ApiError } from './errors';
 
 /** Lo que el cliente necesita de la sesión. Lo conecta la capa de autenticación con `conectarSesion`. */
 export interface Sesion {
@@ -91,20 +91,16 @@ async function enviar<T>(config: AxiosRequestConfig, opciones: Opciones, leer: (
   }
 }
 
-export const rest = {
-  get: (ruta: string, opciones: Opciones = {}): Promise<unknown> =>
-    enviar({ method: 'GET', url: API_V3 + ruta }, opciones, (data) => data),
-  post: (ruta: string, body: unknown, opciones: Opciones = {}): Promise<unknown> =>
-    enviar({ method: 'POST', url: API_V3 + ruta, data: body ?? {} }, opciones, (data) => data),
-};
-
-/** Lectura por GraphQL: cada campo recibe `input` y devuelve JSON. */
-export function consultar(campo: string, input: object = {}, opciones: Opciones = {}): Promise<unknown> {
-  const query = `query Consulta($input: JSON) { ${campo}(input: $input) }`;
-  return enviar({ method: 'POST', url: GRAPHQL_URL, data: { query, variables: { input } } }, opciones, (data) => {
-    const cuerpo = data as { data?: Record<string, unknown> | null; errors?: unknown[] } | null;
-    if (Array.isArray(cuerpo?.errors) && cuerpo.errors.length > 0) throw desdeGraphql(cuerpo.errors[0]);
-    if (!cuerpo?.data) throw new ApiError('respuesta', 'El servidor devolvió una respuesta que no se pudo leer.', { status: 502 });
-    return cuerpo.data[campo] ?? null;
-  });
+function cliente(base: string) {
+  return {
+    get: (ruta: string, opciones: Opciones = {}): Promise<unknown> => enviar({ method: 'GET', url: base + ruta }, opciones, (data) => data),
+    post: (ruta: string, body: unknown, opciones: Opciones = {}): Promise<unknown> =>
+      enviar({ method: 'POST', url: base + ruta, data: body ?? {} }, opciones, (data) => data),
+  };
 }
+
+/** Sesión: `/api/v3/auth`. */
+export const rest = cliente(API_V3);
+
+/** BFF de la app móvil: `/mobile/v1`. Sus errores llegan siempre como ProblemDetails. */
+export const bff = cliente(MOBILE_V1);

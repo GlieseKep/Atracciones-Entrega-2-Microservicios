@@ -12,8 +12,10 @@ function validar(url: string): string | null {
 /** Mensaje para mostrar si la app se compiló mal configurada; `null` si está bien. No hay URL de respaldo. */
 export const ERROR_CONFIGURACION = validar(valor);
 
+/** Sesión (login, registro, renovación, cierre): va directo a Identity por el Gateway. */
 export const API_V3 = `${valor}/api/v3`;
-export const GRAPHQL_URL = `${valor}/graphql`;
+/** Todo lo demás: el BFF de la app móvil. */
+export const MOBILE_V1 = `${valor}/mobile/v1`;
 
 export const TIMEOUT_LECTURA_MS = 20_000;
 /** Compra y cancelación. Un timeout no significa que falló: se reintenta con la misma Idempotency-Key. */

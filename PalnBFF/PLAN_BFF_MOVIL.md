@@ -161,3 +161,29 @@ Solo configuración: no cambia código de servicios, ESB, GraphQL, Partner API n
 **Despliegue (lo hace el usuario):** GitHub → Actions → "Desplegar en Azure App Service" → *Run workflow* sobre la rama
 `feature/mobile-bff`. Un push a `main` también despliega, pero además redespliega el portal web. Después:
 `GET https://tourgirls-gateway-mm.azurewebsites.net/mobile/v1/categorias` debe responder 200 en lugar de 404.
+
+## 11. Detalle del paso 4: la app usa el BFF
+
+El BFF ya responde en Azure (`/mobile/v1/categorias` 200, `/mobile/v1/reservas` sin sesión 401). Solo cambian archivos
+de `mobile_react_native/src`; las pantallas no se tocan porque las funciones conservan su firma.
+
+| Archivo | Cambio |
+|---|---|
+| `src/config.ts` | `MOBILE_V1 = ${origen}/mobile/v1`; se quita `GRAPHQL_URL`. `API_V3` queda solo para la sesión (`/auth`) |
+| `src/api/client.ts` | `rest` recibe la base (`/api/v3` para auth, `/mobile/v1` para el resto); se borra `consultar` (GraphQL) |
+| `src/api/catalogo.ts` | `GET /atracciones?texto&categoria&pagina`, `GET /atracciones/:id`, `GET /atracciones/:id/turnos?fecha`, `GET /categorias` |
+| `src/api/reservas.ts` | `POST /reservas`, `GET /reservas?pagina&limite`, `GET /reservas/:id`, `POST /reservas/:id/cancelar` con `{ motivo }` |
+| `src/api/pagos.ts` | `GET /metodos-pago` (se mantiene el filtro de `TRANSFER` en la app como respaldo) |
+| `src/api/errors.ts` | Se quita `desdeGraphql`: todo llega como ProblemDetails |
+| `src/api/auth.ts` | Sin cambios de rutas; usa la base `/api/v3` |
+
+**Detalle a corregir:** al cancelar, el BFF lee `motivo`; la app hoy envía `reason`. Se envía `motivo`.
+
+**Formatos:** el BFF reenvía lo que devuelve el ESB, igual que la Partner API y GraphQL (§4.1), así que los
+normalizadores de `src/types/index.ts` no cambian.
+
+**Verificación:** `npx tsc --noEmit`; prueba del cliente contra Azure en lecturas (catálogo, detalle, turnos, métodos de
+pago y 401 en reservas sin sesión); el flujo con sesión (compra, mis reservas, voucher, cancelar) lo prueba el usuario con
+una cuenta de prueba, porque escribe en producción. Después, APK nuevo.
+
+**Rama:** `feature/mobile-bff` ya se unió a `main`; el trabajo sigue en una rama nueva (`feature/app-usa-bff`).

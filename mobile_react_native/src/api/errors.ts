@@ -15,7 +15,7 @@ interface DatosError {
   correlationId?: string;
 }
 
-/** Error único de la capa HTTP: sale de un ProblemDetails (REST), de `errors[]` (GraphQL) o de la red. */
+/** Error único de la capa HTTP: sale de un ProblemDetails o de la red. */
 export class ApiError extends Error {
   readonly tipo: TipoError;
   readonly status: number;
@@ -54,19 +54,6 @@ export function desdeProblema(status: number, cuerpo: unknown): ApiError {
   });
 }
 
-/** Primer elemento de `errors[]`. GraphQL puede responder HTTP 200: el estado real va en `extensions.status`. */
-export function desdeGraphql(error: unknown): ApiError {
-  const e = objeto(error);
-  const ext = objeto(e.extensions);
-  const status = typeof ext.status === 'number' ? ext.status : ext.code === 'UNAUTHENTICATED' ? 401 : 400;
-  return new ApiError('respuesta', texto(e.message) ?? 'No se pudo completar la consulta.', {
-    status,
-    code: texto(ext.reason) ?? texto(ext.code),
-    parametros: parametros(ext.invalidParams),
-    correlationId: texto(ext.correlationId),
-  });
-}
-
 /** Cualquier fallo → ApiError. */
 export function aApiError(e: unknown): ApiError {
   if (e instanceof ApiError) return e;
@@ -74,9 +61,7 @@ export function aApiError(e: unknown): ApiError {
   if (isAxiosError(e)) {
     if (e.response) {
       const cuerpo: unknown = e.response.data;
-      // Apollo responde 400 con `errors[]` cuando rechaza el documento.
-      const errores = objeto(cuerpo).errors;
-      return Array.isArray(errores) && errores.length > 0 ? desdeGraphql(errores[0]) : desdeProblema(e.response.status, cuerpo);
+      return desdeProblema(e.response.status, cuerpo);
     }
     if (e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT') return new ApiError('timeout', 'El servidor tardó demasiado en responder.');
     return new ApiError('red', 'No se pudo conectar con el servidor. Revisa tu conexión.');

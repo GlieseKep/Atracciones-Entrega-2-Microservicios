@@ -252,7 +252,7 @@ export interface Tarjeta {
   pais: string;
 }
 
-/** Body de `POST /atracciones/reservas`. */
+/** Body de `POST /mobile/v1/reservas`. */
 export interface NuevaReserva {
   attraction_id: string;
   slot_id: string;
