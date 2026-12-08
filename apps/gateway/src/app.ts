@@ -26,6 +26,9 @@ const isAuthPath = (path: string) => /^\/api\/v3\/auth(\/|$)/.test(path);
 /** Rutas del contrato con Booking (Partner API): se autentican y nunca responden 429. */
 const isContractPath = (path: string) => /^\/api\/v3(\/|$)/.test(path) && !isAuthPath(path);
 
+/** BFF de la app móvil: se autentica como GraphQL y tiene el mismo límite de solicitudes. */
+const isMobilePath = (path: string) => /^\/mobile(\/|$)/.test(path);
+
 @Controller()
 class HealthController {
   @Get('health')
@@ -57,12 +60,13 @@ const sendProblem = (res: Response, error: unknown, instance: string) => {
   res.status(problem.status).type(PROBLEM_CONTENT_TYPE).send(JSON.stringify(problem));
 };
 
-/** Autentica las rutas del contrato y de GraphQL y adjunta el principal interno firmado. */
+/** Autentica las rutas del contrato, de GraphQL y del BFF móvil (si está configurado) y adjunta el principal interno firmado. */
 function authentication(config: GatewayConfig, authenticator: Authenticator): RequestHandler {
+  const mobile = Boolean(config.upstreams.mobileBff);
   return async (req, res, next) => {
     // Nadie de afuera puede enviar el principal interno: solo lo emite el Gateway.
     delete req.headers[HEADERS.principal];
-    if (!isContractPath(req.path) && req.path !== '/graphql') return next();
+    if (!isContractPath(req.path) && req.path !== '/graphql' && !(mobile && isMobilePath(req.path))) return next();
     try {
       const principal = await authenticator.authenticate(req.headers);
       const context = currentContext();
@@ -147,6 +151,7 @@ export async function createGateway(config: GatewayConfig): Promise<INestApplica
   app.use(proxy(config.upstreams.identity, isAuthPath, logger));
   app.use(proxy(config.upstreams.partnerApi, isContractPath, logger));
   if (config.upstreams.graphql) app.use(proxy(config.upstreams.graphql, (p) => p === '/graphql', logger));
+  if (config.upstreams.mobileBff) app.use(proxy(config.upstreams.mobileBff, isMobilePath, logger));
   app.useGlobalFilters(new ProblemFilter());
   // Si el cliente cierra la conexión, el error del proxy no debe tumbar el proceso.
   app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => sendProblem(res, error, req.path));

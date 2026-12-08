@@ -179,15 +179,30 @@ function maximoCupos(turnos: Turno[] | null): number | null {
 
 function Galeria({ fotos }: { fotos: string[] }) {
   const { width } = useWindowDimensions();
+  const [actual, setActual] = useState(0);
   if (fotos.length <= 1) return <Foto uri={fotos[0]} alto={230} />;
+  // Si el sondeo trae menos fotos, el punto activo no puede quedar fuera de la lista.
+  const activo = Math.min(actual, fotos.length - 1);
   return (
-    <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
-      {fotos.map((uri) => (
-        <View key={uri} style={{ width }}>
-          <Foto uri={uri} alto={230} />
-        </View>
-      ))}
-    </ScrollView>
+    <View>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={(e) => setActual(Math.round(e.nativeEvent.contentOffset.x / width))}
+      >
+        {fotos.map((uri) => (
+          <View key={uri} style={{ width }}>
+            <Foto uri={uri} alto={230} />
+          </View>
+        ))}
+      </ScrollView>
+      <View style={styles.puntos} pointerEvents="none" accessibilityLabel={`Foto ${activo + 1} de ${fotos.length}`}>
+        {fotos.map((uri, i) => (
+          <View key={uri} style={[styles.punto, i === activo && styles.puntoActivo]} />
+        ))}
+      </View>
+    </View>
   );
 }
 
@@ -288,6 +303,9 @@ const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: colores.fondo },
   flex: { flex: 1 },
   contenido: { paddingBottom: 24 },
+  puntos: { position: 'absolute', left: 0, right: 0, bottom: 10, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  punto: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.55)' },
+  puntoActivo: { backgroundColor: colores.blanco, transform: [{ scale: 1.25 }] },
   seccion: { paddingHorizontal: 16, paddingTop: 18, gap: 8 },
   nombre: { color: colores.texto, fontSize: 24, fontWeight: '800' },
   titulo: { color: colores.texto, fontSize: 18, fontWeight: '700' },

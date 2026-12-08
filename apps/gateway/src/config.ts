@@ -5,6 +5,8 @@ export interface GatewayConfig {
     identity: string;
     esb: string;
     graphql: string | null;
+    /** BFF de la app móvil (`/mobile/*`). Sin él, esas rutas no existen (404). */
+    mobileBff?: string | null;
   };
   internalTokenSecret: string;
   corsOrigins: string[];
@@ -27,6 +29,7 @@ export function readGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
       identity: env.IDENTITY_URL ?? 'http://127.0.0.1:4018',
       esb: env.ESB_URL ?? 'http://127.0.0.1:3300',
       graphql: env.GRAPHQL_URL ?? null,
+      mobileBff: env.MOBILE_BFF_URL ?? null,
     },
     internalTokenSecret: env.INTERNAL_TOKEN_SECRET ?? '',
     corsOrigins: list(env.CORS_ORIGINS),
