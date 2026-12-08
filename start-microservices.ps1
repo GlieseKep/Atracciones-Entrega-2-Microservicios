@@ -48,7 +48,8 @@ $apps = [ordered]@{
   'esb'          = @{ file = 'apps/esb/dist/main.js'; env = @{ BOOKING_CORE_URL = 'http://127.0.0.1:4090'; BOOKING_CORE_API_KEY = 'booking-core-key-local' } }
   'partner-api'  = @{ file = 'apps/partner-api/dist/main.js'; env = @{ PUBLIC_BASE_URL = 'http://localhost:3000/api/v2' } }
   'graphql'      = @{ file = 'apps/graphql/dist/main.js'; env = @{} }
-  'gateway'      = @{ file = 'apps/gateway/dist/main.js'; env = @{ GRAPHQL_URL = 'http://127.0.0.1:3200' } }
+  'mobile-bff'   = @{ file = 'apps/mobile-bff/dist/main.js'; env = @{} }
+  'gateway'      = @{ file = 'apps/gateway/dist/main.js'; env = @{ GRAPHQL_URL = 'http://127.0.0.1:3200'; MOBILE_BFF_URL = 'http://127.0.0.1:3400' } }
 }
 
 # Sin compilar no hay dist/main.js: se avisa antes de abrir 15 ventanas que fallarian.

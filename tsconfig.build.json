@@ -9,6 +9,7 @@
     { "path": "apps/partner-api" },
     { "path": "apps/gateway" },
     { "path": "apps/graphql" },
+    { "path": "apps/mobile-bff" },
     { "path": "apps/sri-mock" }
   ]
 }

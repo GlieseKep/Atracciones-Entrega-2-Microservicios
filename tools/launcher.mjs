@@ -20,7 +20,7 @@ const SERVICES = {
   'ms-inventory': 4025, 'ms-review': 4015, 'ms-coupon': 4011, 'ms-cart': 4012, 'ms-payment': 4020, 'ms-order': 4024,
   'ms-booking': 4023, 'ms-refund': 4016, 'ms-invoicing': 4021, 'ms-support': 4017, 'ms-audit': 4022,
 };
-const PORTS = { esb: 3300, 'partner-api': 3100, graphql: 3200, 'sri-mock': 4091 };
+const PORTS = { esb: 3300, 'partner-api': 3100, graphql: 3200, 'mobile-bff': 3400, 'sri-mock': 4091 };
 
 /** Destinos del ESB (`<SERVICIO>_URL`), todos en localhost. */
 const ESB_TARGETS = {
@@ -37,7 +37,7 @@ const publicPort = Number(process.env.PORT ?? 8080);
 const inherited = { ...process.env };
 for (const name of ['PORT', 'NODE_OPTIONS', 'DATABASE_URL', 'DATABASE_SERVER_URL', 'NODE_ID', 'NODE_CODE']) delete inherited[name];
 
-/** Procesos en orden de arranque: servicios, SRI simulado, ESB, Partner API, GraphQL y, al final, el Gateway. */
+/** Procesos en orden de arranque: servicios, SRI simulado, ESB, Partner API, GraphQL, BFF móvil y, al final, el Gateway. */
 const PROCESSES = [
   ...Object.entries(SERVICES).map(([name, port]) => ({
     name, port, file: `apps/services/${name}/dist/main.js`,
@@ -56,11 +56,13 @@ const PROCESSES = [
     env: { NODE_ID: 'node-atr-molina-01', NODE_CODE: 'NODE_ATR_MOLINA' },
   },
   { name: 'graphql', port: PORTS.graphql, file: 'apps/graphql/dist/main.js', memory: 192, env: {} },
+  { name: 'mobile-bff', port: PORTS['mobile-bff'], file: 'apps/mobile-bff/dist/main.js', env: {} },
   {
     name: 'gateway', port: publicPort, file: 'apps/gateway/dist/main.js',
     env: {
       PARTNER_API_URL: local(PORTS['partner-api']),
       GRAPHQL_URL: local(PORTS.graphql),
+      MOBILE_BFF_URL: local(PORTS['mobile-bff']),
       IDENTITY_URL: local(SERVICES['ms-identity']),
     },
   },

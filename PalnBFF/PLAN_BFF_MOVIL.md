@@ -138,3 +138,26 @@ al servidor (la app queda más simple y recibe menos bytes). Se deja fuera de la
 mande el cliente. Afecta hoy a `/graphql` y a la Partner API, y afectaría igual a `/mobile/*`. Este plan no lo corrige
 (es del Gateway), pero el BFF solo acepta el principal verificado con `verifyInternalPrincipal`, así que un valor
 inventado sin firma válida se descarta.
+
+## 10. Detalle del paso 3: arranque, empaquetado y despliegue
+
+Solo configuración: no cambia código de servicios, ESB, GraphQL, Partner API ni Gateway.
+
+| Archivo | Cambio |
+|---|---|
+| `tools/launcher.mjs` | `PORTS['mobile-bff'] = 3400`; proceso `mobile-bff` (`apps/mobile-bff/dist/main.js`, 128 MB, antes del Gateway); `MOBILE_BFF_URL` en el env del Gateway |
+| `tools/package-microservices.mjs` | `apps/mobile-bff` en `APPS` y en el comentario de uso |
+| `.github/workflows/deploy-azure.yml` | `apps/mobile-bff/**` en `paths` y `apps/mobile-bff` en `tsc -b` |
+| `tsconfig.build.json` | Referencia a `apps/mobile-bff` |
+| `package.json` (raíz) | `apps/mobile-bff` en `workspaces` |
+| `package-lock.json` | Lo regenera `npm install` en la raíz (lo ejecuta el usuario) |
+| `start-microservices.ps1` | Entrada `mobile-bff` y `MOBILE_BFF_URL = 'http://127.0.0.1:3400'` en el Gateway |
+
+`INTERNAL_TOKEN_SECRET`, `SERVICE_TOKEN` y `REDIS_URL` el BFF los hereda del entorno, igual que GraphQL.
+
+**Verificación:** `npx tsc -b packages/platform apps/mobile-bff apps/gateway`, pruebas unitarias del BFF y del Gateway, y
+`node tools/package-microservices.mjs` debe incluir `mobile-bff` en `out/microservices`.
+
+**Despliegue (lo hace el usuario):** GitHub → Actions → "Desplegar en Azure App Service" → *Run workflow* sobre la rama
+`feature/mobile-bff`. Un push a `main` también despliega, pero además redespliega el portal web. Después:
+`GET https://tourgirls-gateway-mm.azurewebsites.net/mobile/v1/categorias` debe responder 200 en lugar de 404.

@@ -11,6 +11,7 @@ on:
       - 'apps/esb/**'
       - 'apps/gateway/**'
       - 'apps/graphql/**'
+      - 'apps/mobile-bff/**'
       - 'apps/partner-api/**'
       - 'apps/sri-mock/**'
       - 'apps/services/ms-*/**'
@@ -37,7 +38,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsc -b packages/platform apps/services apps/esb apps/gateway apps/graphql apps/partner-api apps/sri-mock
+      - run: npx tsc -b packages/platform apps/services apps/esb apps/gateway apps/graphql apps/mobile-bff apps/partner-api apps/sri-mock
       - run: node tools/package-microservices.mjs
       # zip en Linux: rutas con '/', que App Service entiende (la guía advierte contra Compress-Archive de Windows).
       - run: cd out/microservices && zip -qr ../microservices.zip .

@@ -42,6 +42,7 @@
     "apps/partner-api",
     "apps/gateway",
     "apps/graphql",
+    "apps/mobile-bff",
     "apps/sri-mock"
   ],
   "engines": {
