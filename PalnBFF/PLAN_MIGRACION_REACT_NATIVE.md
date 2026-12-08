@@ -21,25 +21,32 @@ solo con lecturas y sin sesión. No se creó ni canceló ninguna reserva.
 
 ```
 App Expo ──HTTPS──> API Gateway (tourgirls-gateway-mm.azurewebsites.net)
-                      ├─ /api/v3/auth/*         sesión         → ms-identity
-                      ├─ /api/v3/atracciones/*  catálogo, crear, ver y cancelar reservas → Partner API
-                      └─ /graphql               solo mis reservas y métodos de pago → GraphQL
+                      ├─ /api/v3/auth/*   sesión → ms-identity
+                      └─ /mobile/v1/*     todo lo demás → mobile-bff → ESB → microservicios
 ```
 
-Las tres entradas ya existen. La compra llega al mismo `ms-booking` que usa el portal; solo cambia la puerta de entrada.
+**Actualización:** la app ya no usa la Partner API ni GraphQL. Desde el paso 4 de
+[PLAN_BFF_MOVIL.md](PLAN_BFF_MOVIL.md) habla con su propio BFF (`apps/mobile-bff`), que llama a las mismas operaciones
+del ESB. La sesión sigue por `/api/v3/auth`. Las rutas actuales están en la §3 de ese plan; la §3 de este documento
+describe la primera versión.
+
+La compra llega al mismo `ms-booking` que usa el portal; solo cambia la puerta de entrada.
 
 ### Decisiones
 
 | # | Decisión | Motivo |
 |---|---|---|
-| D1 | Crear, ver y cancelar por **REST v3** con `Bearer <JWT>`; GraphQL solo para `bookingListReservations` y `paymentListMethods` | Cumple el `POST` a reservas que pide la guía. El contrato admite `BearerAuth` y no hay REST público para esas dos lecturas |
+| D1 | ~~Crear, ver y cancelar por REST v3; GraphQL para mis reservas y métodos de pago~~. **Ahora:** todo por el BFF móvil (`/mobile/v1`) con `Bearer <JWT>` | Una sola API pensada para la app, errores siempre en ProblemDetails y caché del catálogo. La compra sigue siendo un `POST` a reservas, como pide la guía |
 | D2 | Nunca usar `X-API-Key` en la app | Es la credencial del socio: se podría extraer del APK y daría sus permisos |
-| D3 | Variable `EXPO_PUBLIC_API_URL` con el **origen**, sin `/api/v3` | De ahí se derivan `${origen}/api/v3` y `${origen}/graphql` |
+| D3 | Variable `EXPO_PUBLIC_API_URL` con el **origen**, sin `/api/v3` | De ahí se derivan `${origen}/api/v3` (sesión) y `${origen}/mobile/v1` (BFF) |
 | D4 | El QR contiene `voucher_qr_payload` **sin prefijo** | Ver §6.4: con el formato de ejemplo de la guía, el check-in responde `INVALID_VOUCHER` |
 | D5 | Refresh token en `expo-secure-store`; access token en memoria | El refresh dura 7 días. No se guarda en AsyncStorage |
 | D6 | Pantallas extra `Login` y `Registro` en el mismo stack | La guía (§5.2) pide implementar el login si la API protege rutas |
 
 ## 3. Tabla de rutas reales (§2.1 de la guía)
+
+> **Primera versión.** La sesión (`/api/v3/auth`) sigue igual. El resto ahora va por el BFF móvil: ver la §3 de
+> [PLAN_BFF_MOVIL.md](PLAN_BFF_MOVIL.md).
 
 | Función | Método y ruta | Entrada | Respuesta |
 |---|---|---|---|
