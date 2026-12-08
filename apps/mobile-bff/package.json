@@ -1,0 +1,18 @@
+{
+  "name": "@atracciones/mobile-bff",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BFF de la app móvil (:3400): rutas /mobile/v1 para la vista del cliente, sobre operaciones existentes del ESB. Detrás del Gateway.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@atracciones/platform": "1.0.0",
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6"
+  }
+}
