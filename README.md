@@ -137,37 +137,102 @@ Tablas y relaciones de cada microservicio:
 
 ## Diagramas
 
-Páginas HTML en [Diagramas/](Diagramas/), hechas a partir del código del repositorio. Se abren en el navegador
-(GitHub solo muestra el código fuente); la portada es [Diagramas/index.html](Diagramas/index.html). Todas comparten
-[estilo.css](Diagramas/estilo.css), [cajas.js](Diagramas/cajas.js) (cajas y flechas) y
-[secuencia.js](Diagramas/secuencia.js) (diagramas de secuencia).
+Las imágenes están en [Diagramas/img/](Diagramas/img/). Cada diagrama tiene además una página HTML en
+[Diagramas/](Diagramas/) con tablas y explicación; esas páginas se ven al abrirlas en el navegador (la portada es
+[Diagramas/index.html](Diagramas/index.html)).
 
 ### Estructura del sistema
 
-| Diagrama | Qué muestra |
-|---|---|
-| [06 · Contexto del sistema](Diagramas/06-contexto.html) | Actores y sistemas externos (Booking Prototipo, Booking Central, SRI, pasarela, broker) y el canal de cada uno |
-| [07 · Despliegue en Azure](Diagramas/07-despliegue.html) | La App Service con todos los procesos y puertos, PostgreSQL, CloudAMQP, el portal estático y GitHub Actions |
-| [08 · Estados](Diagramas/08-estados.html) | Ciclo de la reserva (PENDING → CONFIRMED → CHECKED_IN → COMPLETED, cancelación y vencimiento) y estados de orden, pago y factura |
-| [09 · Catálogo de eventos](Diagramas/09-eventos.html) | Matriz de productores y consumidores en RabbitMQ, outbox, reintentos y DLQ |
+#### Contexto del sistema
+
+Actores y sistemas externos (Booking Prototipo, Booking Central, SRI, pasarela, broker) y el canal de cada uno.
+Página: [06-contexto.html](Diagramas/06-contexto.html).
+
+![Contexto del sistema](Diagramas/img/06-contexto.png)
+
+#### Despliegue en Azure
+
+Una App Service con todos los procesos y puertos, PostgreSQL, CloudAMQP, el portal estático y GitHub Actions.
+Página: [07-despliegue.html](Diagramas/07-despliegue.html).
+
+![Despliegue en Azure](Diagramas/img/07-despliegue.png)
+
+#### Estados
+
+Ciclo de la reserva (PENDING → CONFIRMED → CHECKED_IN → COMPLETED, cancelación y vencimiento) y estados de orden, pago
+y factura. Página: [08-estados.html](Diagramas/08-estados.html).
+
+![Estados de la reserva](Diagramas/img/08-estados-reserva.png)
+
+![Estados de orden, pago y factura](Diagramas/img/08-estados-otros.png)
+
+#### Eventos: outbox y relay
+
+Cómo un cambio y su evento se guardan juntos y llegan a RabbitMQ; la matriz completa de productores y consumidores
+está en [09-eventos.html](Diagramas/09-eventos.html).
+
+![Outbox y relay](Diagramas/img/09-eventos-outbox.png)
 
 ### Flujos
 
-| Diagrama | Qué muestra |
-|---|---|
-| [01 · Saga de compra](Diagramas/01-saga-compra.html) | Un `POST /mobile/v1/reservas` que recorre catálogo, orden, inventario y pago, con sus compensaciones |
-| [02 · Cancelación con reembolso](Diagramas/02-cancelacion.html) | Cancelación hasta 24 h antes, reembolso, liberación de cupos y nota de crédito |
-| [03 · Check-in con QR](Diagramas/03-checkin-qr.html) | Voucher firmado con HMAC, verificación y aviso a Booking Central |
-| [04 · Idempotencia](Diagramas/04-idempotencia-app.html) | Por qué un reintento con la misma `Idempotency-Key` no duplica la reserva |
-| [05 · Sesión de la app](Diagramas/05-sesion-app.html) | Login, renovación del token de 15 min y cierre de sesión |
+#### Saga de compra
+
+Un `POST /mobile/v1/reservas` que recorre catálogo, orden, inventario y pago, con sus compensaciones.
+Página: [01-saga-compra.html](Diagramas/01-saga-compra.html).
+
+![Saga de compra](Diagramas/img/01-saga-compra.png)
+
+#### Cancelación con reembolso
+
+Cancelación hasta 24 h antes, reembolso, liberación de cupos y nota de crédito.
+Página: [02-cancelacion.html](Diagramas/02-cancelacion.html).
+
+![Cancelación con reembolso](Diagramas/img/02-cancelacion.png)
+
+#### Check-in con QR
+
+Voucher firmado con HMAC, verificación y aviso a Booking Central.
+Página: [03-checkin-qr.html](Diagramas/03-checkin-qr.html).
+
+![Check-in con QR](Diagramas/img/03-checkin-qr.png)
+
+#### Idempotencia
+
+Por qué un reintento con la misma `Idempotency-Key` no duplica la reserva.
+Página: [04-idempotencia-app.html](Diagramas/04-idempotencia-app.html).
+
+![Idempotencia](Diagramas/img/04-idempotencia-app.png)
+
+#### Sesión de la app
+
+Login, renovación del token de 15 min y cierre de sesión. Página: [05-sesion-app.html](Diagramas/05-sesion-app.html).
+
+![Sesión de la app](Diagramas/img/05-sesion-app.png)
 
 ### Temas de clase aplicados al proyecto
 
-| Página | Tema |
-|---|---|
-| [Semana 10 · Libro de la clase](Diagramas/Semana%2010%20-%20Libro%20de%20la%20clase.html) | Observabilidad: logs JSON, propagación del `correlation_id`, semáforo de salud y lo que falta frente a OpenTelemetry |
-| [Semana 11 · Libro de la clase](Diagramas/Semana%2011%20-%20Libro%20de%20la%20clase.html) | Seguridad: JWT, roles y reglas por dueño, credencial por tramo, bcrypt, HMAC, auditoría y OWASP |
-| [Semana 12 · Libro de la clase](Diagramas/Semana%2012%20-%20Libro%20de%20la%20clase.html) | Interoperabilidad: tres niveles, ESB como modelo canónico, comprobante del SRI y decisiones semánticas |
+#### Semana 10 · Observabilidad
+
+Logs JSON, propagación del `correlation_id` y semáforo de salud.
+Página: [Semana 10 - Libro de la clase.html](Diagramas/Semana%2010%20-%20Libro%20de%20la%20clase.html).
+
+![Propagación del correlation_id](Diagramas/img/semana10-propagacion.png)
+
+![Semáforo de salud](Diagramas/img/semana10-salud.png)
+
+#### Semana 11 · Seguridad
+
+JWT, credencial por tramo y principal interno firmado; roles, bcrypt, HMAC, auditoría y OWASP en la página.
+Página: [Semana 11 - Libro de la clase.html](Diagramas/Semana%2011%20-%20Libro%20de%20la%20clase.html).
+
+![Autenticación de una petición](Diagramas/img/semana11-auth.png)
+
+#### Semana 12 · Interoperabilidad
+
+ESB como modelo canónico y comprobante electrónico del SRI por SOAP; niveles y decisiones semánticas en la página.
+Página: [Semana 12 - Libro de la clase.html](Diagramas/Semana%2012%20-%20Libro%20de%20la%20clase.html).
+
+![Factura al SRI por SOAP](Diagramas/img/semana12-sri.png)
 
 ## Componentes
 
