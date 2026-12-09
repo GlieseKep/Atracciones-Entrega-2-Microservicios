@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catálogo de eventos</title>
+<meta name="claude:search" content="Catálogo de eventos de TourGirls: matriz de productores y consumidores en RabbitMQ, qué hace cada consumidor, outbox, reintentos y DLQ.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+<style>
+  .matriz{min-width:900px}
+  .matriz th.v{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;text-align:left;padding:8px 4px;height:120px}
+  .matriz td.c{text-align:center;padding-inline:4px}
+  .matriz td.c b{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--event)}
+  .matriz td.c b.m{background:var(--call)}
+  .matriz td:first-child{white-space:nowrap}
+  .matriz tr.g td{background:var(--card);font-weight:800;font-size:13px;color:var(--soft)}
+</style>
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html" aria-current="page">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Catálogo de eventos</h1>
+  <p class="lead">La mitad asíncrona del sistema. Cada servicio publica sus eventos en RabbitMQ con la clave <code>servicio.Evento</code>, y cada consumidor tiene su propia cola con su DLQ. Las llamadas síncronas van por el ESB; lo que puede esperar, o lo que avisa a varios, va por aquí.</p>
+
+  <h2>Quién publica y quién consume</h2>
+  <div class="legend"><span><b style="display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--event);vertical-align:middle;margin-right:6px"></b>cambia datos del consumidor</span><span><b style="display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--call);vertical-align:middle;margin-right:6px"></b>solo registra o vacía una caché</span></div>
+  <div class="scroll">
+  <table class="matriz">
+    <thead><tr><th>Evento (clave)</th><th>Publica</th><th class="v">ms-booking</th><th class="v">ms-order</th><th class="v">ms-invoicing</th><th class="v">ms-catalog</th><th class="v">ms-payment</th><th class="v">GraphQL (caché)</th><th class="v">Partner API (caché)</th><th class="v">ms-audit</th></tr></thead>
+    <tbody>
+      <tr class="g"><td colspan="10">Compra y pago</td></tr>
+      <tr><td><code>order.OrdenCreada</code></td><td>ms-order</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>payment.WebhookRecibido</code></td><td>ms-payment</td><td></td><td></td><td></td><td></td><td class="c"><b></b></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>payment.PagoAprobado</code></td><td>ms-payment</td><td class="c"><b></b></td><td class="c"><b></b></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>payment.PagoRechazado</code></td><td>ms-payment</td><td class="c"><b></b></td><td class="c"><b></b></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>order.OrdenPagada</code></td><td>ms-order</td><td></td><td></td><td class="c"><b></b></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>refund.ReembolsoEmitido</code></td><td>ms-refund</td><td class="c"><b></b></td><td class="c"><b></b></td><td class="c"><b></b></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>invoicing.FacturaAutorizada</code></td><td>ms-invoicing</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr class="g"><td colspan="10">Reservas y cupos</td></tr>
+      <tr><td><code>booking.RESERVA_CREADA</code> / <code>_CONFIRMADA</code> / <code>_CANCELADA</code></td><td>ms-booking</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>booking.STOCK_ACTUALIZADO</code></td><td>ms-booking</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>inventory.CupoBloqueado</code> / <code>CupoLiberado</code></td><td>ms-inventory</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+      <tr class="g"><td colspan="10">Catálogo</td></tr>
+      <tr><td><code>pricing.TARIFA_ACTUALIZADA</code></td><td>ms-pricing</td><td></td><td></td><td></td><td class="c"><b></b></td><td></td><td class="c"><b class="m"></b></td><td class="c"><b class="m"></b></td><td class="c"><b class="m"></b></td></tr>
+      <tr><td><code>review.RESENA_PUBLICADA</code></td><td>ms-review</td><td></td><td></td><td></td><td class="c"><b></b></td><td></td><td class="c"><b class="m"></b></td><td class="c"><b class="m"></b></td><td class="c"><b class="m"></b></td></tr>
+      <tr class="g"><td colspan="10">Cuentas</td></tr>
+      <tr><td><code>identity.*</code> (8 eventos)</td><td>ms-identity</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="c"><b class="m"></b></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="src" style="margin-top:8px">Los 8 eventos de <code>identity</code> son: <code>ROL_ASIGNADO</code>, <code>ROL_REVOCADO</code>, <code>USUARIO_DESACTIVADO</code>, <code>USUARIO_REACTIVADO</code>, <code>ADMIN_INICIAL_CREADO</code>, <code>CLIENTE_API_CREADO</code>, <code>CLIENTE_API_ACTIVADO</code> y <code>CLIENTE_API_DESACTIVADO</code>.</p>
+
+  <h2>Qué hace cada consumidor</h2>
+  <table class="stack">
+    <thead><tr><th>Consumidor (cola)</th><th>Escucha</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td>ms-booking</td><td><code>PagoAprobado</code>, <code>PagoRechazado</code>, <code>ReembolsoEmitido</code></td><td>Confirma la reserva, la cancela y libera cupos, o registra el reembolso</td></tr>
+      <tr><td>ms-order</td><td>Los mismos tres</td><td>Orden PAGADA, CANCELADA o REEMBOLSADA</td></tr>
+      <tr><td>ms-invoicing</td><td><code>OrdenPagada</code>, <code>ReembolsoEmitido</code></td><td>Emite la factura una sola vez por orden y la envía al SRI; la anula si el reembolso es total</td></tr>
+      <tr><td>ms-catalog</td><td><code>TARIFA_ACTUALIZADA</code>, <code>RESENA_PUBLICADA</code></td><td>Actualiza su copia de las tarifas (adulto, niño, tercera edad, infante) y las calificaciones de la atracción</td></tr>
+      <tr><td>ms-payment (<code>ms-payment-webhooks</code>)</td><td>Su propio <code>WebhookRecibido</code></td><td>El endpoint del webhook solo lo encola (si el bus no lo acepta responde 503 y la pasarela reintenta); el resultado del pago se aplica desde la cola</td></tr>
+      <tr><td>GraphQL y Partner API</td><td><code>catalog.*</code>, <code>pricing.*</code>, <code>review.*</code></td><td>Vacían su caché de lecturas</td></tr>
+      <tr><td>ms-audit</td><td><code>#</code> (todos)</td><td>Bitácora con el <code>correlation_id</code>; se ve en el panel admin</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Del cambio al consumidor: outbox, reintentos y DLQ</h2>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>llamada</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>mensaje</span><span><i style="border-color:var(--fail)"></i>fallo</span></div>
+  <figure>
+    <div class="scroll" id="outbox"></div>
+    <figcaption>El evento se guarda en la tabla <code>outbox</code> en la misma transacción que el cambio, así que no se pierde aunque RabbitMQ esté caído. El relay lo publica después. Como un mensaje puede llegar dos veces, los consumidores son idempotentes: cambian el estado solo si está en el estado esperado, o no facturan dos veces la misma orden.</figcaption>
+  </figure>
+
+  <h2>Lo que no va por el bus</h2>
+  <table class="stack">
+    <thead><tr><th>Dato</th><th>Cómo viaja</th></tr></thead>
+    <tbody>
+      <tr><td>Stock para Booking Prototipo</td><td>Filas <code>STOCK_BOOKING</code> del outbox de ms-inventory, enviadas por REST. Se reintentan cada minuto si Booking no responde</td></tr>
+      <tr><td>Feed de eventos para socios</td><td>Booking Prototipo lee los eventos de la reserva desde la tabla <code>outbox_evento</code> de ms-booking, por la Partner API</td></tr>
+      <tr><td>Aviso de check-in a Booking Central</td><td>Tabla <code>notificacion_checkin</code> con reintentos (hasta 15) y llamada REST por el ESB</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Observación:</strong> GraphQL y la Partner API escuchan <code>catalog.*</code>, pero ms-catalog no publica eventos. Un cambio de catálogo hecho por el admin se ve cuando vence la caché, no al instante.</p>
+
+  <p class="src">Fuente: <code>packages/platform/src/messaging.ts</code>, <code>packages/platform/src/persistence/outbox.ts</code>, <code>packages/platform/src/persistence/outbox-relay.ts</code>, <code>apps/services/ms-*/src/main.ts</code>, <code>apps/services/ms-booking/src/application/payment-events.ts</code>, <code>apps/services/ms-order/src/application/payment-events.ts</code>, <code>apps/services/ms-invoicing/src/application/invoice-service.ts</code>, <code>apps/services/ms-catalog/src/application/event-handlers.ts</code>, <code>apps/services/ms-payment/src/application/webhook-processor.ts</code>, <code>apps/services/ms-audit/src/application/event-recorder.ts</code>, <code>apps/services/ms-identity/src/application/audit-events.ts</code>, <code>apps/graphql/src/app.ts</code>, <code>apps/partner-api/src/app.ts</code>.</p>
+</main>
+<script src="secuencia.js"></script>
+<script>dibujar('outbox', {"titulo":"Outbox, reintentos y DLQ","carriles":[{"id":"srv","nombre":"ms-order","detalle":"productor"},{"id":"db","nombre":"PostgreSQL","detalle":"ms_order"},{"id":"rel","nombre":"Relay","detalle":"dentro de ms-order"},{"id":"mq","nombre":"RabbitMQ","detalle":"booking.events"},{"id":"inv","nombre":"ms-invoicing","detalle":"consumidor"}],"pasos":[{"seccion":"Misma transacción"},{"de":"srv","a":"db","texto":"UPDATE orden → PAGADA"},{"de":"srv","a":"db","texto":"INSERT outbox OrdenPagada"},{"seccion":"Publicación"},{"de":"rel","a":"db","texto":"lee filas sin publicar"},{"de":"rel","a":"mq","texto":"tourgirls.order.OrdenPagada","tipo":"evento"},{"de":"rel","a":"db","texto":"marca publicado_en"},{"de":"mq","a":"inv","texto":"cola tourgirls.ms-invoicing","tipo":"evento"},{"de":"inv","a":"inv","texto":"emite la factura (una vez)"},{"de":"inv","a":"mq","texto":"ack","tipo":"respuesta"},{"seccion":"Si el consumidor falla"},{"de":"inv","a":"inv","texto":"3 intentos con espera creciente"},{"de":"inv","a":"mq","texto":"nack → tourgirls.ms-invoicing.dlq","tipo":"fallo"},{"seccion":"Si RabbitMQ está caído"},{"de":"rel","a":"mq","texto":"no publica: la fila espera","tipo":"fallo"}]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

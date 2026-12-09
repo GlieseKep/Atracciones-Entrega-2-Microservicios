@@ -1,0 +1,35 @@
+/* Estilo común de los diagramas de flujo de TourGirls.
+   VOICE: técnico y claro, para la defensa del proyecto.
+   IDEA: diagrama de secuencia, como un plano: carriles verticales por componente y pasos numerados.
+   COLOUR and TYPE: blanco, azul #0a5cff (llamadas), rojo #e6261f (fallos y compensación), ámbar #b77900 (eventos); Figtree.
+   LAYOUT: título, diagrama a todo el ancho con desplazamiento horizontal en pantallas chicas, tabla de fallos, fuentes. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#eef1f5);--soft:light-dark(#5b6470,#9aa4b2);--line:light-dark(#dfe3e8,#2a313b);--card:light-dark(#f6f7f9,#161b22);--call:#0a5cff;--fail:#e6261f;--event:light-dark(#b77900,#f0b429);--ok:light-dark(#00845a,#3ccf91)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px);max-width:1320px;margin:0 auto}
+nav{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-bottom:18px}
+nav a{color:var(--call);text-decoration:none;font-weight:600}
+nav a[aria-current]{color:var(--ink);text-decoration:underline}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 10px;font-weight:800;text-wrap:balance}
+h2{font-size:21px;margin:28px 0 8px;font-weight:800}
+.lead{color:var(--soft);max-width:75ch;margin:0}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px;margin:18px 0 4px;color:var(--soft)}
+.legend i{display:inline-block;width:26px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+.scroll{overflow-x:auto;margin-top:10px;border:1px solid var(--line);border-radius:14px}
+.seq{display:block;color:var(--ink)}
+figure{margin:0}
+figcaption{color:var(--soft);font-size:14px;margin-top:8px;max-width:85ch}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--soft);font-weight:600}
+code{font:13px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.src{font-size:13px;color:var(--soft);margin-top:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px;margin-top:18px}
+.cards a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;color:inherit;text-decoration:none}
+.cards a:hover,.cards a:focus-visible{border-color:var(--call)}
+.cards b{display:block;font-size:18px;margin-bottom:4px}
+.cards span{color:var(--soft);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--soft)}}
+/* Las etiquetas de las flechas llevan un borde del color del fondo para leerse sobre las líneas verticales. */
+.seq .et{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}

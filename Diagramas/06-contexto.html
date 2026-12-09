@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contexto del sistema</title>
+<meta name="claude:search" content="Diagrama de contexto (C4 nivel 1) de TourGirls: actores, sistemas externos (Booking, SRI, pasarela, broker) y cómo se comunica con cada uno.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html" aria-current="page">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Contexto del sistema</h1>
+  <p class="lead">TourGirls vende atracciones turísticas. Esta vista lo muestra como una sola caja, sin detalle interno: quién lo usa, con qué sistemas externos habla y por qué canal.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>petición (HTTPS, SOAP)</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>mensajería (RabbitMQ)</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>simulado</span></div>
+  <figure>
+    <div class="scroll" id="contexto"></div>
+    <figcaption>El turista entra por la app Android o por el portal web; el administrador y el guía, por el portal. Booking Prototipo es el orquestador del curso y socio B2B: vende nuestras atracciones con el contrato OpenAPI v3 y recibe el stock. Booking Central solo recibe el aviso de check-in de las compras del socio, una extensión que no está en el contrato.</figcaption>
+  </figure>
+
+  <h2>Actores</h2>
+  <table class="stack">
+    <thead><tr><th>Actor</th><th>Entra por</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td>Turista (rol CLIENTE)</td><td>App Android o portal web</td><td>Explora el catálogo, compra, ve y cancela sus reservas, muestra el voucher QR</td></tr>
+      <tr><td>Administrador (ADMIN)</td><td>Portal web, panel admin</td><td>Catálogo, turnos y cupos, reservas, pagos, usuarios y roles, observabilidad</td></tr>
+      <tr><td>Guía / operador (GUIA, OPERADOR)</td><td>Portal web</td><td>Check-in presencial con el QR y el documento del titular</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Sistemas externos</h2>
+  <table class="stack">
+    <thead><tr><th>Sistema</th><th>Sentido</th><th>Canal</th><th>Para qué</th></tr></thead>
+    <tbody>
+      <tr><td>Booking Prototipo</td><td>Booking → TourGirls</td><td>REST, contrato OpenAPI v3, <code>X-API-Key</code></td><td>Consultar el catálogo, reservar, cancelar, check-in y salud del nodo cada 5 s</td></tr>
+      <tr><td>Booking Central</td><td>TourGirls → Booking</td><td>REST con <code>X-API-Key</code>, por el ESB</td><td>Avisar el check-in presencial de una reserva del socio</td></tr>
+      <tr><td>Booking Prototipo</td><td>TourGirls → Booking</td><td>REST <code>POST /api/v3/inventory/stock</code> (directo, sin ESB)</td><td>Enviar el saldo de cupos después de cada venta o cambio</td></tr>
+      <tr><td>SRI del Ecuador</td><td>TourGirls → SRI</td><td>SOAP con XML, por el ESB</td><td>Recepción y autorización de la factura electrónica. En el despliegue lo atiende <code>sri-mock</code></td></tr>
+      <tr><td>Pasarela de pago</td><td>Ambos</td><td>Cobro y webhook firmado con HMAC</td><td>Confirma o rechaza el pago. Es simulada, dentro de ms-payment</td></tr>
+      <tr><td>RabbitMQ de la clase (CloudAMQP)</td><td>Ambos</td><td><code>amqps</code>, exchange <code>booking.events</code>, prefijo <code>tourgirls.</code></td><td>Bus de eventos interno. Es compartido con otros grupos, pero solo se consumen los eventos <code>tourgirls.*</code></td></tr>
+    </tbody>
+  </table>
+
+  <p class="src">Fuente: <code>tools/azure-configurar-app-unica.sh</code>, <code>apps/gateway/src/app.ts</code>, <code>apps/esb/src/routes.ts</code>, <code>apps/services/ms-inventory/src/integration/booking-stock-client.ts</code>, <code>apps/services/ms-payment/src/integration/gateways/simulated-gateway.ts</code>, <code>apps/services/ms-identity/src/contract.ts</code>, <code>packages/platform/src/messaging.ts</code>.</p>
+</main>
+<script src="cajas.js"></script>
+<script>cajas('contexto', {titulo:'Contexto del sistema', ancho:1120, alto:690,
+  nodos:[
+    {id:'turista', x:60, y:24, w:240, h:78, tipo:'persona', titulo:'Turista', detalle:'app Android o portal web'},
+    {id:'admin', x:440, y:24, w:240, h:78, tipo:'persona', titulo:'Administrador', detalle:'panel del portal web'},
+    {id:'guia', x:820, y:24, w:240, h:78, tipo:'persona', titulo:'Guía / operador', detalle:'check-in en el portal'},
+    {id:'tg', x:400, y:270, w:320, h:140, tipo:'sistema', titulo:'TourGirls', detalle:'venta de atracciones turísticas\nGateway, 3 BFF, ESB y 16 microservicios\nAzure App Service'},
+    {id:'bc', x:20, y:230, w:250, h:84, tipo:'externo', titulo:'Booking Prototipo', detalle:'socio B2B · orquestador'},
+    {id:'bp', x:20, y:440, w:250, h:76, tipo:'externo', titulo:'Booking Central', detalle:'recibe el aviso de check-in'},
+    {id:'sri', x:850, y:230, w:250, h:84, tipo:'externo', titulo:'SRI del Ecuador', detalle:'facturación electrónica\n(sri-mock en el despliegue)'},
+    {id:'pas', x:850, y:440, w:250, h:76, tipo:'compartido', titulo:'Pasarela de pago', detalle:'simulada en ms-payment'},
+    {id:'mq', x:435, y:580, w:250, h:84, tipo:'compartido', titulo:'RabbitMQ de la clase', detalle:'CloudAMQP, compartido'}
+  ],
+  flechas:[
+    {de:'turista', a:'tg', texto:'compra, Mis Reservas,\nvoucher QR', dx:-60},
+    {de:'admin', a:'tg', texto:'catálogo, turnos,\nreservas, usuarios', dx:70},
+    {de:'guia', a:'tg', texto:'check-in\n(QR + documento)', dx:60},
+    {de:'bc', a:'tg', texto:'reserva, cancela, salud\nOpenAPI v3 + X-API-Key', off:-12, dy:-26},
+    {de:'tg', a:'bc', texto:'saldo de cupos (REST)', off:-12, dy:30},
+    {de:'tg', a:'bp', texto:'aviso de check-in (REST)', dy:24},
+    {de:'tg', a:'sri', texto:'factura XML (SOAP)', dy:-14},
+    {de:'tg', a:'pas', texto:'cobro / webhook HMAC', tipo:'suave', doble:true, dy:24},
+    {de:'tg', a:'mq', texto:'eventos tourgirls.* (amqps)', tipo:'evento', doble:true, dx:96}
+  ]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

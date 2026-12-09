@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Semana 10 - Libro de la clase: observabilidad aplicada al proyecto</title>
+<meta name="claude:search" content="Resumen de la Semana 10 (observabilidad y trazas distribuidas) aplicado al proyecto: tres pilares, propagación del correlation_id, semáforo de salud, resiliencia y qué falta respecto a OpenTelemetry y Jaeger.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+<style>
+  pre{overflow-x:auto;padding:12px 14px;border-radius:8px;background:color-mix(in srgb,currentColor 6%,transparent);font-size:13px;line-height:1.5}
+</style>
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html" aria-current="page">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Semana 10 - Libro de la clase: observabilidad aplicada al proyecto</h1>
+  <p class="lead">Una petición de compra cruza el Gateway, un BFF, el ESB, cinco microservicios y RabbitMQ. Observabilidad es poder reconstruir después qué le pasó a <em>esa</em> petición. El libro lo hace con OpenTelemetry y Jaeger; el proyecto lo hace con un <code>correlation_id</code> propio que viaja por HTTP, por el outbox y por RabbitMQ, y aparece en cada log.</p>
+
+  <h2>1. Los tres pilares</h2>
+  <table class="stack">
+    <thead><tr><th>Pilar</th><th>Pregunta que responde</th><th>En el proyecto</th></tr></thead>
+    <tbody>
+      <tr><td>Logs</td><td>¿Qué pasó exactamente aquí?</td><td>Una línea JSON por evento con <code>service</code>, <code>level</code> y <code>correlation_id</code>; correo y cédula enmascarados</td></tr>
+      <tr><td>Métricas</td><td>¿Cómo se comporta el sistema en conjunto?</td><td>Solo salud: <code>GET /health</code> de cada servicio con latencia, memoria, uptime y base conectada. Sin p95 ni tasa de errores en los microservicios</td></tr>
+      <tr><td>Trazas</td><td>¿Por dónde pasó ESTA petición y cuánto tardó cada tramo?</td><td>No hay spans ni Jaeger. El <code>correlation_id</code> une los logs de todos los servicios, pero no mide la duración de cada tramo</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. Propagación del contexto</h2>
+  <p>En el libro, el contexto viaja en la cabecera W3C <code>traceparent</code>. Aquí cumple ese papel <code>X-Correlation-Id</code>. Como en el libro, el salto por RabbitMQ no es automático: el id se guarda en el outbox y se copia en el mensaje.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>llamada</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>respuesta</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>evento (RabbitMQ)</span><span><i style="border-color:var(--fail)"></i>fallo</span></div>
+  <figure>
+    <div class="scroll" id="propagacion"></div>
+    <figcaption>Si el cliente envía un <code>X-Correlation-Id</code> válido (1 a 100 caracteres visibles) se respeta; si no, se genera <code>cid-&lt;uuid&gt;</code>. El mismo id vuelve en la respuesta, de modo que un error que ve el usuario se puede buscar en los logs. El BFF y la Partner API, entre el Gateway y el ESB, lo propagan igual.</figcaption>
+  </figure>
+  <p>Así se ve una línea de log (los valores son ilustrativos):</p>
+  <pre><code>{"timestamp":"2026-12-08T15:04:11.201Z","level":"info","service":"ms-booking",
+ "correlation_id":"cid-7f3c…","message":"request","method":"POST",
+ "path":"/reservas","status":201,"duration_ms":412}</code></pre>
+
+  <h2>3. Salud del nodo: un SLI con semáforo</h2>
+  <p>Booking Prototipo consulta <code>GET /atracciones/health</code> cada 5 s. La Partner API pregunta en paralelo a cada servicio por el ESB y resume el estado. La latencia de esa comprobación es un SLI, y los umbrales funcionan como un SLO.</p>
+  <figure>
+    <div class="scroll" id="salud"></div>
+    <figcaption>El resultado se guarda unos segundos para no golpear a los servicios en cada consulta. En Azure los umbrales se pueden subir con <code>HEALTH_UP_MS</code> y <code>HEALTH_DOWN_MS</code>, porque la base está en otra región.</figcaption>
+  </figure>
+  <table class="stack">
+    <thead><tr><th>Estado</th><th>Condición</th><th>HTTP</th></tr></thead>
+    <tbody>
+      <tr><td>UP</td><td>Todos los servicios bien y latencia &lt; 200 ms</td><td>200</td></tr>
+      <tr><td>DEGRADED</td><td>200–800 ms, un servicio opcional (refund, invoicing, audit) caído, memoria &gt; 1 GB o RabbitMQ desconectado. Las ventas siguen y el outbox reintenta</td><td>200</td></tr>
+      <tr><td>DOWN</td><td>Un servicio crítico (catalog, pricing, inventory, order, booking, payment) caído o latencia &gt; 800 ms</td><td>503</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. Fallo en cascada y cómo se contiene</h2>
+  <p>El libro describe el fallo en cascada: un servicio lento hace que todos los que lo esperan también lo sean. El proyecto no lo diagnostica con trazas, pero lo limita:</p>
+  <table class="stack">
+    <thead><tr><th>Mecanismo</th><th>Qué hace</th><th>Dónde se observa</th></tr></thead>
+    <tbody>
+      <tr><td>Circuit breaker (ESB)</td><td>Tras fallos técnicos repetidos deja de llamar al servicio y responde 503 al instante</td><td>Log <code>circuito abierto</code> / <code>circuito cerrado</code> con la ruta</td></tr>
+      <tr><td>Reintentos de eventos</td><td>3 intentos con espera creciente; luego el mensaje va a <code>&lt;cola&gt;.dlq</code></td><td>Log <code>evento enviado a la DLQ</code> con <code>event_id</code></td></tr>
+      <tr><td>Outbox</td><td>Si RabbitMQ cae, los eventos esperan en la tabla <code>outbox</code> con su <code>correlation_id</code></td><td>Semáforo en DEGRADED</td></tr>
+      <tr><td>Bitácora ms-audit</td><td>Recibe todos los eventos del bus y guarda su <code>correlation_id</code></td><td>Panel admin → Observabilidad, columna «Correlación»</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. Libro frente a proyecto</h2>
+  <table class="stack">
+    <thead><tr><th>Concepto del libro</th><th>Estado</th><th>Cómo está en el proyecto</th></tr></thead>
+    <tbody>
+      <tr><td>trace_id propagado de punta a punta</td><td>Aplicado</td><td><code>correlation_id</code> por HTTP, gRPC, SOAP, outbox y RabbitMQ</td></tr>
+      <tr><td>trace_id en cada línea de log</td><td>Aplicado</td><td>Logger JSON que lo toma del contexto de la petición (<code>AsyncLocalStorage</code>)</td></tr>
+      <tr><td>Propagar el contexto en mensajes AMQP</td><td>Aplicado</td><td>Cabecera <code>x-correlation-id</code> y campo del sobre del evento; el consumidor lo restaura</td></tr>
+      <tr><td>Dashboard de salud</td><td>Aplicado</td><td>Panel admin: estado de cada servicio por el ESB, refrescado cada 15 s</td></tr>
+      <tr><td>SLI / SLO</td><td>Parcial</td><td>Umbrales de latencia del health; no hay un SLO formal con ventana de 30 días</td></tr>
+      <tr><td>Percentiles p50 / p95 / p99</td><td>Parcial</td><td>Solo en <code>apps/api</code> (API anterior, en memoria), que ya no se despliega</td></tr>
+      <tr><td>Spans, SpanKind, Gantt en Jaeger</td><td>No aplicado</td><td>No se mide cuánto tarda cada tramo dentro de una petición</td></tr>
+      <tr><td>OpenTelemetry, Collector, sampling</td><td>No aplicado</td><td>Sin SDK ni exporter</td></tr>
+      <tr><td>Error budget y burn rate</td><td>No aplicado</td><td>Sin histórico de métricas sobre el que calcularlo</td></tr>
+    </tbody>
+  </table>
+  <p>Para cerrar la brecha, el siguiente paso natural sería un <code>tracing.ts</code> con el SDK de OpenTelemetry en cada servicio, usando el <code>correlation_id</code> como atributo de los spans para no perder la relación con los logs actuales.</p>
+
+  <p class="src">Fuente: <code>packages/platform/src/correlation.ts</code>, <code>packages/platform/src/logging.ts</code>, <code>packages/platform/src/http.ts</code>, <code>packages/platform/src/messaging.ts</code>, <code>packages/platform/src/persistence/outbox.ts</code>, <code>packages/platform/src/health.ts</code>, <code>apps/gateway/src/app.ts</code>, <code>apps/esb/src/app.ts</code>, <code>apps/partner-api/src/health.ts</code>, <code>apps/partner-api/src/config.ts</code>, <code>AtraccionesService-web/src/pages/admin/AdminObservabilityPage.tsx</code>, <code>apps/api/src/http/metrics.ts</code>. Teoría: Semana 10, Libro de la clase.</p>
+</main>
+<script src="secuencia.js"></script>
+<script>dibujar('propagacion', {"titulo":"Propagación del correlation_id","carriles":[{"id":"cli","nombre":"Cliente","detalle":"app, portal o Booking"},{"id":"gw","nombre":"Gateway","detalle":"NestJS"},{"id":"esb","nombre":"ESB","detalle":"circuit breaker"},{"id":"bk","nombre":"ms-booking","detalle":"outbox"},{"id":"mq","nombre":"RabbitMQ","detalle":"exchange topic"},{"id":"au","nombre":"ms-audit","detalle":"bitácora"}],"pasos":[{"seccion":"HTTP: la petición"},{"de":"cli","a":"gw","texto":"POST /reservas"},{"de":"gw","a":"gw","texto":"genera cid-<uuid> si no viene"},{"de":"gw","a":"esb","texto":"X-Correlation-Id: cid-…"},{"de":"esb","a":"bk","texto":"misma cabecera (HTTP / gRPC)"},{"de":"bk","a":"bk","texto":"log JSON con correlation_id"},{"de":"gw","a":"cli","texto":"respuesta + X-Correlation-Id","tipo":"respuesta"},{"seccion":"Salto asíncrono"},{"de":"bk","a":"bk","texto":"INSERT outbox (…, correlation_id)"},{"de":"bk","a":"mq","texto":"evento con x-correlation-id","tipo":"evento"},{"de":"mq","a":"au","texto":"entrega del evento","tipo":"evento"},{"de":"au","a":"au","texto":"restaura el contexto y guarda el id"},{"nota":"Todos los logs y la bitácora comparten el mismo id","en":"au"},{"seccion":"Si el consumidor falla"},{"de":"mq","a":"au","texto":"3 reintentos y luego <cola>.dlq","tipo":"fallo"}]});</script>
+<script>dibujar('salud', {"titulo":"Semáforo de salud","carriles":[{"id":"bc","nombre":"Booking Prototipo","detalle":"cada 5 s"},{"id":"pa","nombre":"Partner API","detalle":"/atracciones/health"},{"id":"esb","nombre":"ESB","detalle":"servicio.health"},{"id":"ms","nombre":"Microservicios","detalle":"GET /health"}],"pasos":[{"de":"bc","a":"pa","texto":"GET /atracciones/health"},{"de":"pa","a":"esb","texto":"health de 9 servicios en paralelo"},{"de":"esb","a":"ms","texto":"GET /health"},{"de":"ms","a":"ms","texto":"SELECT 1 a su base"},{"de":"ms","a":"pa","texto":"status, latency_ms, memoria","tipo":"respuesta"},{"de":"pa","a":"pa","texto":"mide la latencia total y resume"},{"de":"pa","a":"bc","texto":"UP / DEGRADED (200)","tipo":"respuesta"},{"de":"pa","a":"bc","texto":"DOWN (503)","tipo":"fallo"}]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

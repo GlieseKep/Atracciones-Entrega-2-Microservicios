@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estados de la reserva</title>
+<meta name="claude:search" content="Máquina de estados de la reserva de TourGirls (PENDING, CONFIRMED, CHECKED_IN, COMPLETED, CANCELLED, EXPIRED) y estados de la orden, el pago y la factura.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html" aria-current="page">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Estados de la reserva</h1>
+  <p class="lead">La reserva vive en ms-booking y pasa por seis estados. Cada cambio se hace con una actualización condicionada al estado anterior: si dos procesos intentan cambiarla a la vez, solo uno lo logra. Los estados con doble borde son finales.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>acción de una persona o del socio</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>evento del bus</span><span><i style="border-color:var(--ok)"></i>tarea programada (cada 5 min)</span><span><i style="border-color:var(--fail)"></i>fallo o cancelación</span></div>
+  <figure>
+    <div class="scroll" id="reserva"></div>
+    <figcaption>La compra deja la reserva en PENDING con los cupos ya bloqueados. El pago la confirma por el webhook, que llega como evento <code>payment.PagoAprobado</code>. Si la pasarela aprueba al instante, la confirma la propia compra; lo que llegue primero gana y lo otro no cambia nada. EXPIRED y COMPLETED los pone una tarea que revisa las reservas cada 5 minutos.</figcaption>
+  </figure>
+
+  <h2>Transiciones</h2>
+  <table class="stack">
+    <thead><tr><th>De → a</th><th>Causa</th><th>Efecto</th></tr></thead>
+    <tbody>
+      <tr><td>— → PENDING</td><td>Compra (saga): catálogo, orden, cupos</td><td>Cupos bloqueados, orden CREADA, pago iniciado</td></tr>
+      <tr><td>PENDING → CONFIRMED</td><td><code>PagoAprobado</code> o pago aprobado al instante</td><td>Se emite <code>RESERVA_CONFIRMADA</code>; el voucher QR ya se puede mostrar</td></tr>
+      <tr><td>PENDING → CANCELLED</td><td><code>PagoRechazado</code> o fallo al iniciar el pago</td><td>Libera los cupos y envía el stock a Booking</td></tr>
+      <tr><td>PENDING → EXPIRED</td><td>30 min sin pagar</td><td>Cancela la orden y libera los cupos. Si la orden ya estaba pagada no expira: el evento del pago la confirmará</td></tr>
+      <tr><td>CONFIRMED → CHECKED_IN</td><td>Check-in del guía: QR firmado y documento del titular</td><td>Si la compró un socio, se avisa a Booking Central</td></tr>
+      <tr><td>CONFIRMED → CANCELLED</td><td>Cancelación con al menos 24 h de anticipación</td><td>Reembolso (simulado si es WEB, real con ms-refund si es SOCIO) y cupos liberados</td></tr>
+      <tr><td>CONFIRMED → EXPIRED</td><td>Pasó la fecha del turno sin check-in</td><td>No-show: sin reembolso</td></tr>
+      <tr><td>CHECKED_IN → COMPLETED</td><td>Pasó la fecha del turno</td><td>Cierre normal</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Orden, pago y factura</h2>
+  <p>Cada servicio guarda su propio estado. La reserva no lee esas tablas: se entera por eventos o por el ESB.</p>
+  <figure>
+    <div class="scroll" id="otros"></div>
+  </figure>
+  <table class="stack">
+    <thead><tr><th>Entidad (servicio)</th><th>Transición</th><th>Causa</th></tr></thead>
+    <tbody>
+      <tr><td>Orden (ms-order)</td><td>CREADA → PAGADA</td><td><code>PagoAprobado</code> o pago aprobado al instante</td></tr>
+      <tr><td>Orden (ms-order)</td><td>CREADA → CANCELADA</td><td>Compensación de la saga o reserva vencida (30 min)</td></tr>
+      <tr><td>Orden (ms-order)</td><td>PAGADA → REEMBOLSADA</td><td><code>ReembolsoEmitido</code> por el total de la orden</td></tr>
+      <tr><td>Pago (ms-payment)</td><td>PENDIENTE → APROBADO / RECHAZADO</td><td>Webhook de la pasarela, con la firma verificada. La tarjeta terminada en 0000 se rechaza</td></tr>
+      <tr><td>Pago (ms-payment)</td><td>PENDIENTE → FALLIDO</td><td>Se cancela el pago pendiente, o llega un segundo aprobado de una orden ya pagada (hay que devolverlo con Refund)</td></tr>
+      <tr><td>Factura (ms-invoicing)</td><td>PENDIENTE → AUTORIZADA</td><td>El SRI recibe y autoriza el comprobante</td></tr>
+      <tr><td>Factura (ms-invoicing)</td><td>PENDIENTE → RECHAZADA</td><td>Rechazo del SRI, o 5 errores técnicos seguidos; la revisa un ADMIN</td></tr>
+    </tbody>
+  </table>
+
+  <p class="src">Fuente: <code>apps/services/ms-booking/src/persistence/migrations/1796000001100-BookingSchema.ts</code>, <code>apps/services/ms-booking/src/application/purchase-flow.ts</code>, <code>apps/services/ms-booking/src/application/payment-events.ts</code>, <code>apps/services/ms-booking/src/application/lifecycle.ts</code>, <code>apps/services/ms-booking/src/application/cancellation-flow.ts</code>, <code>apps/services/ms-booking/src/application/checkin-service.ts</code>, <code>apps/services/ms-order/src/persistence/order-repository.ts</code>, <code>apps/services/ms-payment/src/persistence/payment-repository.ts</code>, <code>apps/services/ms-invoicing/src/application/sri-queue.ts</code>.</p>
+</main>
+<script src="cajas.js"></script>
+<script>cajas('reserva', {titulo:'Estados de la reserva', ancho:1120, alto:560,
+  nodos:[
+    {id:'ini', x:28, y:222, w:22, h:22, tipo:'inicio', titulo:''},
+    {id:'pen', x:130, y:200, w:190, h:66, tipo:'estado', titulo:'PENDING', detalle:'pago pendiente'},
+    {id:'con', x:480, y:200, w:190, h:66, tipo:'estado', titulo:'CONFIRMED', detalle:'confirmada · QR visible'},
+    {id:'chk', x:860, y:200, w:200, h:66, tipo:'estado', titulo:'CHECKED_IN', detalle:'check-in realizado'},
+    {id:'exp', x:305, y:24, w:190, h:66, tipo:'final', titulo:'EXPIRED', detalle:'vencida'},
+    {id:'can', x:305, y:440, w:190, h:66, tipo:'final', titulo:'CANCELLED', detalle:'cancelada'},
+    {id:'com', x:860, y:440, w:200, h:66, tipo:'final', titulo:'COMPLETED', detalle:'completada'}
+  ],
+  flechas:[
+    {de:'ini', a:'pen', texto:'compra', dy:-12},
+    {de:'pen', a:'con', texto:'PagoAprobado', tipo:'evento', dy:-12},
+    {de:'con', a:'chk', texto:'check-in: QR + documento', dy:-12},
+    {de:'chk', a:'com', texto:'pasó la fecha\ndel turno', tipo:'ok', dx:64},
+    {de:'pen', a:'exp', texto:'30 min\nsin pagar', tipo:'ok', dx:-52},
+    {de:'con', a:'exp', texto:'pasó la fecha\nsin check-in', tipo:'ok', dx:62},
+    {de:'pen', a:'can', texto:'PagoRechazado o\nfallo del pago', tipo:'fallo', dx:-66},
+    {de:'con', a:'can', texto:'cancelación\n≥ 24 h antes', tipo:'fallo', dx:62}
+  ]});
+cajas('otros', {titulo:'Estados de orden, pago y factura', ancho:1120, alto:430,
+  nodos:[
+    {id:'oc', x:30, y:30, w:170, h:58, tipo:'estado', titulo:'CREADA', detalle:'orden'},
+    {id:'op', x:300, y:30, w:170, h:58, tipo:'estado', titulo:'PAGADA'},
+    {id:'or', x:570, y:30, w:190, h:58, tipo:'final', titulo:'REEMBOLSADA'},
+    {id:'ox', x:300, y:110, w:170, h:52, tipo:'final', titulo:'CANCELADA'},
+    {id:'pp', x:30, y:210, w:170, h:58, tipo:'estado', titulo:'PENDIENTE', detalle:'pago'},
+    {id:'pa', x:300, y:196, w:170, h:40, tipo:'final', titulo:'APROBADO'},
+    {id:'pr', x:300, y:244, w:170, h:40, tipo:'final', titulo:'RECHAZADO'},
+    {id:'pf', x:300, y:292, w:170, h:40, tipo:'final', titulo:'FALLIDO'},
+    {id:'fp', x:620, y:250, w:170, h:58, tipo:'estado', titulo:'PENDIENTE', detalle:'factura'},
+    {id:'fa', x:900, y:210, w:190, h:52, tipo:'final', titulo:'AUTORIZADA'},
+    {id:'fr', x:900, y:300, w:190, h:52, tipo:'final', titulo:'RECHAZADA'}
+  ],
+  flechas:[
+    {de:'oc', a:'op', texto:'PagoAprobado', tipo:'evento', dy:-10},
+    {de:'op', a:'or', texto:'ReembolsoEmitido', tipo:'evento', dy:-10},
+    {de:'oc', a:'ox', texto:'compensación / 30 min', tipo:'fallo', dx:-20, dy:22},
+    {de:'pp', a:'pa', texto:'webhook', dy:-8},
+    {de:'pp', a:'pr', tipo:'fallo'},
+    {de:'pp', a:'pf', tipo:'fallo'},
+    {de:'fp', a:'fa', texto:'SRI autoriza', dy:-10},
+    {de:'fp', a:'fr', texto:'rechazo o 5 fallos', tipo:'fallo', dy:18}
+  ]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

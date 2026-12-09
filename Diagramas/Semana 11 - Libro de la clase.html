@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Semana 11 - Libro de la clase: seguridad aplicada al proyecto</title>
+<meta name="claude:search" content="Resumen de la Semana 11 (seguridad en integraciones) aplicado al proyecto: JWT, RBAC y reglas por atributo, credenciales entre servicios, criptografía, auditoría, OWASP y qué falta.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+<style>
+  pre{overflow-x:auto;padding:12px 14px;border-radius:8px;background:color-mix(in srgb,currentColor 6%,transparent);font-size:13px;line-height:1.5}
+</style>
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html" aria-current="page">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Semana 11 - Libro de la clase: seguridad aplicada al proyecto</h1>
+  <p class="lead">El libro organiza la seguridad en cuatro preguntas: quién eres, qué puedes hacer, cuánto se confía en lo que viene de dentro y qué rastro queda. El proyecto responde las tres primeras en varias capas: Gateway, token interno firmado y reglas en cada servicio. La cuarta, la auditoría, está cubierta solo en parte.</p>
+
+  <h2>1. Autenticación y autorización de una petición</h2>
+  <p>El Gateway es el único que valida la credencial del cliente. Hacia dentro no reenvía el token original: firma un <strong>principal interno</strong> de 120 s que cada servicio verifica por su cuenta.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>llamada</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>respuesta</span><span><i style="border-color:var(--fail)"></i>rechazo</span></div>
+  <figure>
+    <div class="scroll" id="auth"></div>
+    <figcaption>La validación en ms-identity comprueba la firma, que la sesión no esté revocada y que el usuario siga activo. El resultado se guarda unos segundos en el Gateway. Sin credenciales la petición sigue como anónima, que sirve para el catálogo; con credenciales inválidas responde 401.</figcaption>
+  </figure>
+
+  <h2>2. El JWT del proyecto</h2>
+  <table class="stack">
+    <thead><tr><th>Parte</th><th>Contenido</th><th>Comentario según el libro</th></tr></thead>
+    <tbody>
+      <tr><td>Header</td><td><code>{"alg":"HS256","typ":"JWT"}</code></td><td>HMAC simétrico, adecuado porque solo ms-identity emite y valida</td></tr>
+      <tr><td>Payload</td><td><code>sub</code> (id de usuario), <code>sid</code> (sesión), <code>roles</code>, <code>iat</code>, <code>exp</code></td><td>Sin correo, contraseña ni datos sensibles</td></tr>
+      <tr><td>Vida</td><td>Acceso 15 min; refresh 7 días y <strong>de un solo uso</strong></td><td>Cumple "tokens cortos con refresh separado"</td></tr>
+      <tr><td>Revocación</td><td>El token lleva <code>sid</code> y el Gateway comprueba que la sesión no esté revocada</td><td>Resuelve el caso del token robado que el libro plantea al final</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. RBAC y reglas por atributo (ABAC)</h2>
+  <table class="stack">
+    <thead><tr><th>Identidad</th><th>Cómo se autentica</th><th>Permisos</th></tr></thead>
+    <tbody>
+      <tr><td>CLIENTE</td><td>JWT</td><td>Comprar, ver y cancelar <em>sus</em> reservas</td></tr>
+      <tr><td>GUIA / OPERADOR</td><td>JWT</td><td>Check-in de turistas</td></tr>
+      <tr><td>ADMIN</td><td>JWT</td><td>Panel de administración, ver todas las reservas, cancelar como ADMIN</td></tr>
+      <tr><td>Socio (Booking Prototipo)</td><td><code>X-API-Key</code></td><td>Scopes fijos: <code>attractions:read</code>, <code>:book</code>, <code>:cancel</code>, <code>:checkin</code>, <code>clients:read/write</code>. Nunca <code>attractions:write</code></td></tr>
+    </tbody>
+  </table>
+  <p>El rol no basta en varios casos. Estas reglas miran atributos del recurso o del contexto, como el ABAC del libro:</p>
+  <table class="stack">
+    <thead><tr><th>Regla</th><th>Atributo que se evalúa</th><th>Si no se cumple</th></tr></thead>
+    <tbody>
+      <tr><td>Solo el dueño ve o cancela su reserva</td><td>Dueño de la orden = <code>sub</code> del token</td><td>403 "La reserva pertenece a otro usuario"</td></tr>
+      <tr><td>Cancelar con al menos 24 h de anticipación</td><td>Hora del turno frente a la hora actual</td><td>Rechazo de la cancelación</td></tr>
+      <tr><td>Check-in solo del titular</td><td>Documento presentado = documento de la reserva</td><td>403 <code>DOCUMENT_MISMATCH</code></td></tr>
+      <tr><td>Cancelar por saga</td><td>Tipo de principal: debe ser un socio</td><td>403</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. Zero Trust: cada salto se verifica</h2>
+  <p>Ningún tramo confía en otro solo por estar "dentro". Cada uno usa su propia credencial:</p>
+  <table class="stack">
+    <thead><tr><th>Tramo</th><th>Credencial</th><th>Qué protege</th></tr></thead>
+    <tbody>
+      <tr><td>Cliente → Gateway</td><td>Bearer JWT o <code>X-API-Key</code>, por HTTPS</td><td>Identidad del usuario o del socio</td></tr>
+      <tr><td>Gateway → servicios</td><td><code>x-internal-principal</code>: JWT HS256 de 120 s con <code>iss</code> y <code>aud</code></td><td>Que un servicio no acepte un "usuario" inventado</td></tr>
+      <tr><td>Rutas <code>/internal/**</code></td><td><code>X-Service-Token</code>, comparado en tiempo constante</td><td>Están en internet en App Service: no basta con la red</td></tr>
+      <tr><td>Pasarela → ms-payment</td><td>Webhook firmado con HMAC-SHA256</td><td>Que nadie confirme un pago falso</td></tr>
+      <tr><td>Turista → guía</td><td>QR firmado con HMAC</td><td>Que nadie fabrique un voucher</td></tr>
+      <tr><td>Servicios → RabbitMQ</td><td><code>amqps://</code> (TLS) con usuario y contraseña</td><td>Mensajes cifrados en tránsito</td></tr>
+    </tbody>
+  </table>
+  <p>El libro recomienda RSA cuando muchos servicios validan tokens que no emiten. Aquí todos comparten el mismo secreto HS256 del principal interno, así que un servicio comprometido podría firmar principales falsos. Es una simplificación aceptable en un curso, pero no es Zero Trust completo.</p>
+
+  <h2>5. Criptografía y datos sensibles</h2>
+  <table class="stack">
+    <thead><tr><th>Dato</th><th>Cómo se guarda o se trata</th></tr></thead>
+    <tbody>
+      <tr><td>Contraseña</td><td><strong>bcrypt con 12 rondas</strong>. Un correo inexistente se compara contra un hash de relleno para tardar lo mismo, así no se puede adivinar qué correos existen</td></tr>
+      <tr><td>Refresh tokens y API keys</td><td>Solo su SHA-256. Son valores aleatorios de 32 bytes, así que un hash rápido es suficiente</td></tr>
+      <tr><td>Firmas HMAC</td><td>Comparadas con <code>timingSafeEqual</code></td></tr>
+      <tr><td>Tarjeta</td><td>Solo marca y últimos 4 dígitos; nunca número completo ni CVV</td></tr>
+      <tr><td>Logs</td><td>Correo y cédula enmascarados (<code>an***@correo.com</code>, <code>171*****65</code>)</td></tr>
+      <tr><td>Secretos</td><td>Variables de entorno: <code>JWT_SECRET</code>, <code>INTERNAL_TOKEN_SECRET</code>, <code>WEBHOOK_SECRET</code>, <code>VOUCHER_SECRET</code>…</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. Auditoría</h2>
+  <p>ms-identity guarda sus eventos en el outbox, en la misma transacción que el cambio, y ms-audit los registra con su <code>correlation_id</code>.</p>
+  <table class="stack">
+    <thead><tr><th>Evento del libro</th><th>¿Se audita?</th><th>En el proyecto</th></tr></thead>
+    <tbody>
+      <tr><td>Cambio de permisos o roles</td><td>Sí</td><td><code>ROL_ASIGNADO</code>, <code>ROL_REVOCADO</code>, <code>USUARIO_DESACTIVADO</code>/<code>REACTIVADO</code>, <code>CLIENTE_API_CREADO</code>/<code>ACTIVADO</code>/<code>DESACTIVADO</code></td></tr>
+      <tr><td>Login exitoso</td><td>Parcial</td><td>Se actualiza el último acceso y se crea una sesión con IP y user-agent; no es un evento de auditoría</td></tr>
+      <tr><td>Login fallido</td><td>No</td><td>Responde 401 sin dejar un evento</td></tr>
+      <tr><td>Acceso denegado (403)</td><td>No</td><td>Solo queda la línea de log de la petición con su estado</td></tr>
+    </tbody>
+  </table>
+
+  <h2>7. OWASP API Top 10 en el proyecto</h2>
+  <table class="stack">
+    <thead><tr><th>Riesgo</th><th>Defensa en el proyecto</th></tr></thead>
+    <tbody>
+      <tr><td>API1 Acceso a objetos ajenos</td><td>Comprobación de dueño en cada reserva</td></tr>
+      <tr><td>API2 Autenticación rota</td><td>bcrypt, JWT de 15 min, refresh de un solo uso, sesiones revocables</td></tr>
+      <tr><td>API3 Propiedades no permitidas</td><td>Entradas validadas campo a campo; el cliente no puede enviar su rol ni el precio</td></tr>
+      <tr><td>API4 Consumo sin límite</td><td>300 peticiones por minuto e IP en el Gateway, fuera de las rutas del contrato con Booking</td></tr>
+      <tr><td>API5 Funciones de admin</td><td>Verificación de rol o scope en cada operación sensible</td></tr>
+      <tr><td>API8 Mala configuración</td><td>CORS solo para orígenes listados, HTTPS con TLS 1.2, <code>amqps</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>8. Libro frente a proyecto</h2>
+  <table class="stack">
+    <thead><tr><th>Práctica del libro</th><th>Estado</th><th>Detalle</th></tr></thead>
+    <tbody>
+      <tr><td>JWT corto con refresh separado</td><td>Aplicado</td><td>15 min y 7 días, con rotación</td></tr>
+      <tr><td>Contraseñas con bcrypt o argon2</td><td>Aplicado</td><td>bcrypt, 12 rondas</td></tr>
+      <tr><td>Autenticación y autorización explícitas</td><td>Aplicado</td><td>Gateway, principal interno y reglas por rol y por dueño</td></tr>
+      <tr><td>Credencial propia por tramo interno</td><td>Aplicado</td><td>Principal interno, <code>X-Service-Token</code>, HMAC</td></tr>
+      <tr><td>TLS en todo el tránsito</td><td>Aplicado</td><td>HTTPS en App Service y <code>amqps</code></td></tr>
+      <tr><td>Rate limiting</td><td>Parcial</td><td>Por IP, no por cuenta; no aplica a las rutas del contrato</td></tr>
+      <tr><td>Bloqueo de cuenta tras N intentos</td><td>No aplicado</td><td>No hay contador de intentos fallidos</td></tr>
+      <tr><td>Auditar logins fallidos y 403</td><td>No aplicado</td><td>Solo se auditan cambios de roles y cuentas</td></tr>
+      <tr><td>RSA para validadores que no emiten</td><td>No aplicado</td><td>HS256 con un secreto compartido</td></tr>
+      <tr><td>mTLS entre servicios</td><td>No aplicado</td><td>Se usan tokens en cabeceras</td></tr>
+      <tr><td>Ningún secreto en el historial de Git</td><td><strong>Incumplido</strong></td><td><code>tools/azure-configurar-app-unica.sh</code> lleva escrita la URL del broker con usuario y contraseña. Los demás secretos se piden al ejecutarlo</td></tr>
+    </tbody>
+  </table>
+
+  <p class="src">Fuente: <code>apps/gateway/src/authentication.ts</code>, <code>apps/gateway/src/app.ts</code>, <code>packages/platform/src/principal.ts</code>, <code>packages/platform/src/http.ts</code>, <code>packages/platform/src/logging.ts</code>, <code>apps/services/ms-identity/src/application/tokens.ts</code>, <code>apps/services/ms-identity/src/application/passwords.ts</code>, <code>apps/services/ms-identity/src/application/auth-service.ts</code>, <code>apps/services/ms-identity/src/application/audit-events.ts</code>, <code>apps/services/ms-booking/src/application/reservation-service.ts</code>, <code>apps/services/ms-booking/src/application/checkin-service.ts</code>, <code>apps/services/ms-booking/src/application/voucher.ts</code>, <code>apps/services/ms-payment/src/application/webhook-processor.ts</code>, <code>tools/azure-configurar-app-unica.sh</code>. Teoría: Semana 11, Libro de la clase.</p>
+</main>
+<script src="secuencia.js"></script>
+<script>dibujar('auth', {"titulo":"Autenticación y autorización","carriles":[{"id":"app","nombre":"Cliente","detalle":"app o web"},{"id":"gw","nombre":"Gateway","detalle":"único punto de entrada"},{"id":"id","nombre":"ms-identity","detalle":"vía ESB"},{"id":"bff","nombre":"BFF / Partner API","detalle":"reenvía el principal"},{"id":"bk","nombre":"ms-booking","detalle":"reglas de negocio"}],"pasos":[{"seccion":"Quién eres"},{"de":"app","a":"gw","texto":"GET /reservas/42 + Bearer JWT"},{"de":"gw","a":"id","texto":"validateToken"},{"de":"id","a":"id","texto":"firma HS256, exp, sesión viva"},{"de":"id","a":"gw","texto":"usuario 7, roles [CLIENTE]","tipo":"respuesta"},{"de":"gw","a":"gw","texto":"firma principal interno (120 s)"},{"de":"gw","a":"bff","texto":"x-internal-principal"},{"de":"bff","a":"bk","texto":"x-internal-principal"},{"seccion":"Qué puedes hacer"},{"de":"bk","a":"bk","texto":"verifica firma, iss y aud"},{"de":"bk","a":"bk","texto":"¿dueño de la reserva = 7?"},{"de":"bk","a":"app","texto":"200 con la reserva","tipo":"respuesta"},{"de":"bk","a":"app","texto":"403 si es de otro usuario","tipo":"fallo"},{"seccion":"Token inválido o vencido"},{"de":"gw","a":"app","texto":"401 sin llegar a los servicios","tipo":"fallo"}]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

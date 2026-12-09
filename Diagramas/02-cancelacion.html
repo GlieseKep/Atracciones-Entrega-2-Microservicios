@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cancelación con reembolso</title>
+<meta name="claude:search" content="Diagrama de secuencia de TourGirls: Cancelación con reembolso. Carriles verticales por componente, pasos numerados y una tabla de qué pasa si algo falla.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html" aria-current="page">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Cancelación con reembolso</h1>
+  <p class="lead">El cliente cancela desde la app hasta 24 h antes del turno. ms-booking comprueba dueño, estado y plazo; según el canal de la compra, simula el reembolso (web) o lo pide a ms-refund (socio Booking Prototipo), y siempre devuelve los cupos.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>llamada</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>respuesta</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>evento (RabbitMQ)</span><span><i style="border-color:var(--fail)"></i>fallo o compensación</span></div>
+  <figure>
+    <div class="scroll" id="diagrama"></div>
+    <figcaption>La app solo ofrece el botón si la reserva está CONFIRMED y faltan 24 h o más, pero quien decide es ms-booking. Cada paso es idempotente: un reintento con la misma clave no reembolsa ni libera cupos dos veces.</figcaption>
+  </figure>
+  <h2>Si algo falla</h2>
+  <table class="stack">
+    <thead><tr><th>Situación</th><th>Qué hace el sistema</th><th>Qué ve el usuario</th></tr></thead>
+    <tbody><tr><td>La reserva es de otro usuario</td><td>Nada</td><td>403</td></tr><tr><td>Ya tiene check-in, está PENDING o cancelada</td><td>Nada</td><td>409 <code>RESERVATION_NOT_CANCELLABLE</code> (una ya cancelada se devuelve tal cual)</td></tr><tr><td>Faltan menos de 24 h</td><td>Nada</td><td>409 <code>CANCELLATION_DEADLINE_PASSED</code>; la app ya ocultaba el botón</td></tr><tr><td>Se corta la red tras cancelar</td><td>La cancelación quedó hecha</td><td>La app reintenta con la misma clave y recibe la misma respuesta</td></tr><tr><td>Llegó una lectura vieja en segundo plano</td><td>—</td><td>La app la descarta: no vuelve a mostrar &quot;Confirmada&quot;</td></tr></tbody>
+  </table>
+  <p class="src">Fuente: <code>apps/services/ms-booking/src/application/cancellation-flow.ts</code>, <code>apps/services/ms-booking/src/application/reservation-mapper.ts</code>, <code>apps/services/ms-invoicing/src/application/invoice-service.ts</code>, <code>mobile_react_native/src/components/DialogoCancelar.tsx</code>, <code>mobile_react_native/src/utils/reservas.ts</code>.</p>
+</main>
+<script src="secuencia.js"></script>
+<script>dibujar('diagrama', {"titulo":"Cancelación con reembolso","carriles":[{"id":"app","nombre":"App móvil","detalle":"React Native"},{"id":"bff","nombre":"mobile-bff","detalle":"/mobile/v1"},{"id":"booking","nombre":"ms-booking","detalle":"orquesta la saga"},{"id":"inventory","nombre":"ms-inventory","detalle":"cupos"},{"id":"order","nombre":"ms-order"},{"id":"refund","nombre":"ms-refund"},{"id":"bus","nombre":"RabbitMQ","detalle":"eventos"},{"id":"invoicing","nombre":"ms-invoicing","detalle":"SRI"}],"pasos":[{"seccion":"Comprobaciones"},{"de":"app","a":"bff","texto":"POST /reservas/:id/cancelar {motivo}"},{"de":"bff","a":"booking","texto":"cancelReservation, solicitante CLIENTE"},{"de":"booking","a":"order","texto":"¿es el dueño de la orden?"},{"nota":"Solo CONFIRMED: con check-in, PENDING o ya cancelada → 409","en":"booking"},{"de":"booking","a":"inventory","texto":"fecha y hora del turno"},{"nota":"Faltan menos de 24 h → 409 CANCELLATION_DEADLINE_PASSED","en":"booking"},{"seccion":"Canal WEB (compras de la app y del portal)"},{"de":"booking","a":"order","texto":"cancela la orden si no estaba pagada"},{"nota":"Reembolso simulado: REF-ATR-\u003ccódigo>, 100 % del total","en":"booking"},{"seccion":"Canal SOCIO (compras de Booking Prototipo)"},{"de":"booking","a":"refund","texto":"reembolso real si hubo pago"},{"de":"refund","a":"bus","texto":"refund.ReembolsoEmitido","tipo":"evento"},{"de":"bus","a":"invoicing","texto":"nota de crédito al SRI","tipo":"evento"},{"seccion":"En ambos casos"},{"de":"booking","a":"inventory","texto":"libera los cupos"},{"de":"booking","a":"booking","texto":"CONFIRMED → CANCELLED"},{"de":"booking","a":"bus","texto":"RESERVA_CANCELADA · STOCK_ACTUALIZADO","tipo":"evento"},{"de":"booking","a":"bff","texto":"reserva CANCELLED + reembolso","tipo":"respuesta"},{"de":"bff","a":"app","texto":"muestra monto y código","tipo":"respuesta"}]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

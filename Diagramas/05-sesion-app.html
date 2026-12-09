@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sesión de la app: login, renovación y cierre</title>
+<meta name="claude:search" content="Diagrama de secuencia de TourGirls: Sesión de la app: login, renovación y cierre. Carriles verticales por componente, pasos numerados y una tabla de qué pasa si algo falla.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html" aria-current="page">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Sesión de la app: login, renovación y cierre</h1>
+  <p class="lead">El token de acceso dura 15 minutos y vive solo en memoria. El de renovación dura 7 días, se guarda cifrado en el celular y sirve una sola vez: cada renovación entrega uno nuevo.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>llamada</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>respuesta</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>evento (RabbitMQ)</span><span><i style="border-color:var(--fail)"></i>fallo o compensación</span></div>
+  <figure>
+    <div class="scroll" id="diagrama"></div>
+    <figcaption>La sesión no pasa por el BFF: el Gateway envía /api/v3/auth directo a ms-identity. Un refresh rechazado (400, 401 o 403) cierra la sesión y la app pide entrar; una caída de red o un 5xx no la cierran.</figcaption>
+  </figure>
+  <h2>Si algo falla</h2>
+  <table class="stack">
+    <thead><tr><th>Situación</th><th>Qué hace el sistema</th><th>Qué ve el usuario</th></tr></thead>
+    <tbody><tr><td>Token de acceso vencido</td><td>Renueva una vez y repite</td><td>El usuario no nota nada</td></tr><tr><td>Refresh vencido o ya usado</td><td>Cierra la sesión</td><td>&quot;Tu sesión expiró&quot;, con la reserva pendiente conservada</td></tr><tr><td>Sin red al renovar</td><td>Mantiene la sesión</td><td>Usa el access si aún vale; si no, error de red</td></tr><tr><td>Cierra sesión durante una renovación</td><td>Revoca los tokens que lleguen</td><td>No revive la sesión</td></tr><tr><td>Cambia de usuario con una petición en curso</td><td>No se repite con el token del otro</td><td>La petición vieja falla con 401</td></tr><tr><td>El celular no puede guardar cifrado</td><td>La sesión dura en memoria</td><td>Hay que entrar de nuevo al reabrir</td></tr></tbody>
+  </table>
+  <p class="src">Fuente: <code>mobile_react_native/src/auth/sesion.ts</code>, <code>mobile_react_native/src/auth/almacen.ts</code>, <code>mobile_react_native/src/api/client.ts</code>, <code>apps/gateway/src/authentication.ts</code>, <code>apps/services/ms-identity/src/application/auth-service.ts</code>.</p>
+</main>
+<script src="secuencia.js"></script>
+<script>dibujar('diagrama', {"titulo":"Sesión de la app: login, renovación y cierre","carriles":[{"id":"store","nombre":"SecureStore","detalle":"cifrado en el celular"},{"id":"app","nombre":"App móvil","detalle":"React Native"},{"id":"gw","nombre":"API Gateway","detalle":"JWT · correlación"},{"id":"identity","nombre":"ms-identity","detalle":"sesión"},{"id":"bff","nombre":"mobile-bff","detalle":"/mobile/v1"}],"pasos":[{"seccion":"Iniciar sesión"},{"de":"app","a":"gw","texto":"POST /api/v3/auth/login"},{"de":"gw","a":"identity","texto":"valida correo y contraseña"},{"de":"identity","a":"app","texto":"access (15 min) + refresh (7 días)","tipo":"respuesta"},{"de":"app","a":"store","texto":"guarda solo el refresh"},{"seccion":"Peticiones normales"},{"de":"app","a":"gw","texto":"Bearer access → /mobile/v1/…"},{"de":"gw","a":"identity","texto":"validateToken (caché breve)"},{"de":"gw","a":"bff","texto":"principal interno firmado"},{"seccion":"Renovación (30 s antes de vencer, o tras un 401)"},{"nota":"20 peticiones a la vez esperan una sola renovación","en":"app"},{"de":"app","a":"gw","texto":"POST /auth/refresh {refresh}"},{"de":"gw","a":"identity","texto":"revoca el refresh usado"},{"de":"identity","a":"app","texto":"access nuevo + refresh nuevo","tipo":"respuesta"},{"de":"app","a":"store","texto":"reemplaza el refresh"},{"de":"app","a":"gw","texto":"repite la petición (misma clave)"},{"seccion":"Abrir la app otro día"},{"de":"store","a":"app","texto":"lee el refresh (sin red)","tipo":"respuesta"},{"seccion":"Cerrar sesión"},{"de":"app","a":"store","texto":"borra la sesión de inmediato"},{"de":"app","a":"gw","texto":"POST /auth/logout (sin esperar)"},{"de":"gw","a":"identity","texto":"revoca la sesión"}]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>
