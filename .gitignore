@@ -44,3 +44,4 @@ apps/services/*/.env
 /.data/
 *.tsbuildinfo
 coverage/
+Diagramas/*.pdf

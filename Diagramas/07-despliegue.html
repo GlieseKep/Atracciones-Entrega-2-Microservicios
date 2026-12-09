@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Despliegue en Azure</title>
+<meta name="claude:search" content="Diagrama de despliegue de TourGirls: una App Service con todos los procesos, Static Web App del portal, PostgreSQL con una base por servicio, CloudAMQP y los flujos de GitHub Actions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html" aria-current="page">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Despliegue en Azure</h1>
+  <p class="lead">Todo el backend corre en <strong>una sola App Service</strong>. Un lanzador arranca cada componente como un proceso Node separado, con su puerto local y su base de datos. Solo el Gateway está expuesto a internet. El portal se publica aparte, como sitio estático.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>HTTPS / HTTP local</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>RabbitMQ</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>publicación (CI/CD)</span></div>
+  <figure>
+    <div class="scroll" id="despliegue"></div>
+    <figcaption>Dentro de la App Service los procesos se hablan por <code>127.0.0.1</code>. El Gateway también envía <code>/api/v3/auth</code> directo a ms-identity, y el ESB llama a Booking Central para el aviso de check-in. Esas dos flechas no se dibujan para no cruzar el diagrama. Si un proceso termina, el lanzador lo reinicia con espera creciente.</figcaption>
+  </figure>
+
+  <h2>Recursos</h2>
+  <table class="stack">
+    <thead><tr><th>Recurso</th><th>Configuración</th><th>Qué aloja</th></tr></thead>
+    <tbody>
+      <tr><td>App Service <code>tourgirls-gateway-mm</code></td><td>Linux, plan B1, West US 3, Node 22, solo HTTPS, TLS 1.2, Always On, health check en <code>/health</code></td><td>Gateway, Partner API, GraphQL, mobile-bff, ESB, sri-mock y los 16 <code>ms-*</code>, iniciados con <code>node tools/launcher.mjs</code></td></tr>
+      <tr><td>Azure Static Web App</td><td>Compilado desde <code>AtraccionesService-web/</code></td><td>Portal web React: turista, panel admin y check-in</td></tr>
+      <tr><td>Azure Database for PostgreSQL</td><td>Un servidor, SSL, 2 conexiones por proceso</td><td>Una base por microservicio: <code>ms_identity</code>, <code>ms_catalog</code>, <code>ms_booking</code>…</td></tr>
+      <tr><td>CloudAMQP (RabbitMQ)</td><td><code>amqps</code>, exchange <code>booking.events</code>, prefijo <code>tourgirls</code></td><td>Colas de cada consumidor y sus DLQ</td></tr>
+      <tr><td>APK Android</td><td>Compilado con Expo/Gradle, fuera de Azure</td><td>App del turista, que llama al Gateway</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Puertos dentro de la App Service</h2>
+  <table class="stack">
+    <thead><tr><th>Proceso</th><th>Puerto</th><th>Expuesto</th></tr></thead>
+    <tbody>
+      <tr><td>Gateway</td><td><code>PORT</code> de App Service (8080)</td><td>Sí, el único</td></tr>
+      <tr><td>Partner API / GraphQL / mobile-bff</td><td>3100 / 3200 / 3400</td><td>No</td></tr>
+      <tr><td>ESB</td><td>3300</td><td>No</td></tr>
+      <tr><td>16 microservicios <code>ms-*</code></td><td>4011 – 4026</td><td>No</td></tr>
+      <tr><td>sri-mock</td><td>4091</td><td>No</td></tr>
+    </tbody>
+  </table>
+
+  <h2>CI/CD con GitHub Actions</h2>
+  <table class="stack">
+    <thead><tr><th>Flujo</th><th>Cuándo corre</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td><code>pruebas.yml</code></td><td>Push y pull request a <code>main</code></td><td>Tipos → unitarias → integración → E2E; si un paso falla, los siguientes no corren</td></tr>
+      <tr><td><code>deploy-azure.yml</code></td><td>Push a <code>main</code> que toque el backend, o manual</td><td>Compila, empaqueta con <code>tools/package-microservices.mjs</code> y publica en la App Service</td></tr>
+      <tr><td>Static Web Apps CI/CD</td><td>Push y pull request a <code>main</code></td><td>Compila y publica el portal</td></tr>
+    </tbody>
+  </table>
+
+  <p class="src">Fuente: <code>tools/launcher.mjs</code>, <code>tools/azure-configurar-app-unica.sh</code>, <code>.github/workflows/deploy-azure.yml</code>, <code>.github/workflows/pruebas.yml</code>, <code>.github/workflows/azure-static-web-apps-nice-bay-0fae5090f.yml</code>.</p>
+</main>
+<script src="cajas.js"></script>
+<script>cajas('despliegue', {titulo:'Despliegue en Azure', ancho:1180, alto:780,
+  grupos:[
+    {x:20, y:150, w:830, h:610, titulo:'Azure App Service · tourgirls-gateway-mm', detalle:'Linux B1 · Node 22 · node tools/launcher.mjs: un proceso por componente'},
+    {x:880, y:140, w:285, h:200, titulo:'GitHub Actions', guion:'6 5'}
+  ],
+  nodos:[
+    {id:'app', x:30, y:20, w:190, h:76, tipo:'persona', titulo:'App Android', detalle:'APK (Expo)'},
+    {id:'bc', x:250, y:20, w:200, h:76, tipo:'externo', titulo:'Booking Prototipo', detalle:'socio B2B'},
+    {id:'nav', x:620, y:20, w:200, h:76, tipo:'persona', titulo:'Navegador', detalle:'portal web'},
+    {id:'swa', x:880, y:20, w:285, h:76, tipo:'externo', titulo:'Azure Static Web App', detalle:'portal React compilado'},
+    {id:'gw', x:300, y:225, w:250, h:62, tipo:'sistema', titulo:'Gateway', detalle:':8080 · único puerto público'},
+    {id:'pa', x:50, y:345, w:220, h:58, tipo:'interno', titulo:'Partner API', detalle:':3100 · contrato v3'},
+    {id:'gql', x:315, y:345, w:220, h:58, tipo:'interno', titulo:'GraphQL', detalle:':3200 · BFF del portal'},
+    {id:'bff', x:580, y:345, w:220, h:58, tipo:'interno', titulo:'mobile-bff', detalle:':3400 · BFF de la app'},
+    {id:'esb', x:300, y:465, w:250, h:62, tipo:'interno', titulo:'ESB', detalle:':3300 · servicio.operación'},
+    {id:'sri', x:50, y:600, w:190, h:70, tipo:'interno', titulo:'sri-mock', detalle:':4091 · SOAP'},
+    {id:'ms', x:280, y:600, w:540, h:70, tipo:'interno', titulo:'16 microservicios ms-*', detalle:':4011 – 4026 · identity, catalog, inventory, order, booking, payment…'},
+    {id:'wsw', x:900, y:182, w:245, h:38, tipo:'externo', titulo:'Static Web Apps CI/CD'},
+    {id:'wdep', x:900, y:232, w:245, h:38, tipo:'externo', titulo:'deploy-azure.yml'},
+    {id:'wtest', x:900, y:282, w:245, h:38, tipo:'externo', titulo:'pruebas.yml'},
+    {id:'mq', x:880, y:400, w:285, h:76, tipo:'compartido', titulo:'CloudAMQP · RabbitMQ', detalle:'amqps · booking.events'},
+    {id:'pg', x:880, y:515, w:285, h:84, tipo:'externo', titulo:'PostgreSQL (Azure)', detalle:'1 servidor · 16 bases ms_<servicio>\nSSL'},
+    {id:'bp', x:880, y:650, w:285, h:76, tipo:'externo', titulo:'Booking Prototipo (stock)', detalle:'POST /api/v3/inventory/stock'}
+  ],
+  flechas:[
+    {de:'app', a:'gw', texto:'/mobile/v1, /api/v3/auth', dx:-40},
+    {de:'bc', a:'gw', texto:'/api/v3/atracciones', dx:-8, dy:-6},
+    {de:'nav', a:'gw', texto:'/graphql, /api/v3/auth', dx:40},
+    {de:'nav', a:'swa', texto:'descarga', dy:-10},
+    {de:'gw', a:'pa'}, {de:'gw', a:'gql'}, {de:'gw', a:'bff'},
+    {de:'pa', a:'esb'}, {de:'gql', a:'esb'}, {de:'bff', a:'esb'},
+    {de:'esb', a:'ms', texto:'HTTP local', dx:44},
+    {de:'esb', a:'sri', texto:'SOAP', dx:-8},
+    {de:'ms', a:'mq', texto:'eventos', tipo:'evento', doble:true, dy:-10},
+    {de:'ms', a:'pg', texto:'SQL', dy:-10},
+    {de:'ms', a:'bp', texto:'stock (ms-inventory)', dy:14},
+    {de:'wsw', a:'swa', tipo:'suave'},
+    {de:'wdep', a:'gw', texto:'publica el paquete', tipo:'suave', dy:-12}
+  ]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

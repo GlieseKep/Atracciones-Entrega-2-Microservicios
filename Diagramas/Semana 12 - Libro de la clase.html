@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Semana 12 - Libro de la clase: interoperabilidad aplicada al proyecto</title>
+<meta name="claude:search" content="Resumen de la Semana 12 (interoperabilidad y estándares) aplicado al proyecto: tres niveles, estándares usados (SRI, CloudEvents, Problem Details, OpenAPI), modelo canónico con el ESB, decisiones semánticas y qué falta.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+<style>
+  pre{overflow-x:auto;padding:12px 14px;border-radius:8px;background:color-mix(in srgb,currentColor 6%,transparent);font-size:13px;line-height:1.5}
+</style>
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html" aria-current="page">Semana 12</a></nav>
+  <h1>Semana 12 - Libro de la clase: interoperabilidad aplicada al proyecto</h1>
+  <p class="lead">El proyecto habla con sistemas que no diseñó: Booking Prototipo, el orquestador del curso; Booking Central, y el SRI del Ecuador. También tiene tres clientes propios: el portal web, la app móvil y el socio. El libro pide resolver tres niveles: que se conecten, que entiendan el formato y que el dato signifique lo mismo para ambos.</p>
+
+  <h2>1. Los tres niveles en el proyecto</h2>
+  <table class="stack">
+    <thead><tr><th>Nivel</th><th>Pregunta</th><th>Cómo se resuelve</th><th>Señal de fallo</th></tr></thead>
+    <tbody>
+      <tr><td>Técnico</td><td>¿Se pueden conectar?</td><td>HTTPS/REST, SOAP 1.1 hacia el SRI, AMQP con TLS hacia RabbitMQ y credenciales (<code>X-API-Key</code>, JWT)</td><td>Timeout, 401/403, circuito abierto (503)</td></tr>
+      <tr><td>Sintáctico</td><td>¿Entienden el formato?</td><td>Contrato OpenAPI v3 con Booking, contratos <code>.proto</code> internos, XML del SRI, sobre CloudEvents en el bus</td><td>400 de validación, XML rechazado por el SRI</td></tr>
+      <tr><td>Semántico</td><td>¿Significa lo mismo?</td><td>Moneda explícita, fechas ISO 8601, zona <code>America/Guayaquil</code>, estados con nombre fijo y alias documentados en el contrato</td><td>Ningún validador lo detecta: hay que acordarlo (sección 4)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. Modelo canónico: el ESB como centro</h2>
+  <p>El libro advierte que conectar cada sistema con cada otro crea N×(N−1) traductores. El proyecto usa un modelo canónico: todo pasa por el ESB con operaciones <code>servicio.operación</code> en JSON, y cada cliente o sistema externo tiene <strong>un solo adaptador</strong>.</p>
+  <pre><code>  Booking Prototipo ─OpenAPI v3─► Partner API ─┐
+  Portal web ──────GraphQL──────► graphql ─────┤
+  App móvil ───────REST /mobile─► mobile-bff ──┤
+                                               ▼
+                               ESB  (catalog.getAttraction, booking.createReservation…)
+                                │      modelo canónico: JSON + servicio.operación
+                ┌───────────────┼──────────────────────┐
+                ▼               ▼                      ▼
+          16 ms-* (REST)   SRI (adaptador SOAP)   Booking Central (REST + X-API-Key)</code></pre>
+  <p>Agregar un cliente nuevo, como pasó con la app móvil, costó <strong>un adaptador</strong> (mobile-bff) y ningún cambio en los microservicios. Es el ejemplo del libro del "quinto sistema".</p>
+
+  <h2>3. Estándares que usa el proyecto</h2>
+  <table class="stack">
+    <thead><tr><th>Estándar</th><th>Tipo</th><th>Dónde se usa</th></tr></thead>
+    <tbody>
+      <tr><td>Comprobante electrónico del SRI (factura XML v1.1.0)</td><td>Sectorial, como ISO 20022 en el libro</td><td>ms-invoicing arma el XML, con clave de acceso de 49 dígitos y verificador módulo 11, y lo envía por SOAP. La firma es simulada</td></tr>
+      <tr><td>Contrato OpenAPI v3 con Booking Prototipo</td><td>Contrato compartido entre grupos</td><td>Partner API: ambos grupos implementan la misma especificación</td></tr>
+      <tr><td>CloudEvents 1.0</td><td>General, para eventos</td><td>Sobre de cada evento del bus: <code>specversion</code>, <code>source</code>, <code>type</code>, <code>subject</code>, <code>time</code>, <code>data</code></td></tr>
+      <tr><td>Problem Details (<code>application/problem+json</code>)</td><td>General, para errores</td><td>Todas las respuestas de error, con un <code>code</code> estable</td></tr>
+      <tr><td>ISO 8601, E.164, códigos de identificación del SRI</td><td>Formatos de datos</td><td>Fechas, teléfonos, RUC/cédula/pasaporte (04/05/06/07)</td></tr>
+      <tr><td>JWT (RFC 7519)</td><td>General, para identidad</td><td>Sesión de usuarios y principal interno</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. Adaptador SOAP: de JSON al SRI y de vuelta</h2>
+  <p>El SRI solo acepta SOAP con XML. ms-invoicing no conoce SOAP: llama al ESB en JSON, y el ESB traduce en ambos sentidos. Es el adaptador del libro, "una función hacia el formato externo y otra de vuelta".</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>llamada</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>respuesta</span><span><i style="border-color:var(--fail)"></i>rechazo</span></div>
+  <figure>
+    <div class="scroll" id="sri"></div>
+    <figcaption>En el despliegue, <code>sri-mock</code> responde por el SRI real. La compra nunca espera al SRI. Un error técnico se reintenta a los 1, 2, 4 y 8 minutos; al quinto fallo, o si el SRI rechaza el comprobante, la factura queda <code>RECHAZADA</code> para que un ADMIN la revise.</figcaption>
+  </figure>
+
+  <h2>5. Decisiones semánticas: que el dato signifique lo mismo</h2>
+  <table class="stack">
+    <thead><tr><th>Dato</th><th>Ambigüedad posible</th><th>Cómo se resolvió</th></tr></thead>
+    <tbody>
+      <tr><td>Precio</td><td>¿En qué moneda?</td><td>El contrato exige <code>currency: "USD"</code> en cada tarifa, y el XML del SRI lleva <code>&lt;moneda&gt;DOLAR&lt;/moneda&gt;</code>. Es la lección de ISO 20022 del libro</td></tr>
+      <tr><td>Tarifa en 0</td><td>¿Gratis o sin dato?</td><td>0 significa "Gratis"; un dato ausente se muestra como "no disponible"</td></tr>
+      <tr><td>Stock enviado a Booking</td><td>¿Es un saldo o una diferencia? ¿Llegó atrasado?</td><td>Siempre saldo absoluto con <code>timestamp</code>: Booking descarta las tramas viejas</td></tr>
+      <tr><td>Turno</td><td>¿Qué día y hora exactos?</td><td><code>date</code> ISO, <code>time</code> tal como llegó (<code>08:00 a.m.</code>) y <code>slot_id</code>, que debe coincidir (si no, <code>SLOT_TIME_MISMATCH</code>)</td></tr>
+      <tr><td>Hora del turno</td><td>¿En qué zona horaria?</td><td>Siempre <code>America/Guayaquil</code> (UTC−5)</td></tr>
+      <tr><td>Nombres de campo</td><td>Inglés o español entre grupos</td><td>El contrato documenta alias canónicos (<code>currency</code> = <code>moneda</code>)</td></tr>
+      <tr><td>Error</td><td>¿Qué significa un 500?</td><td>Se decide por el <code>code</code> del Problem Details, no solo por el estado HTTP</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. Libro frente a proyecto</h2>
+  <table class="stack">
+    <thead><tr><th>Práctica del libro</th><th>Estado</th><th>Detalle</th></tr></thead>
+    <tbody>
+      <tr><td>Distinguir los tres niveles</td><td>Aplicado</td><td>Errores de conexión, de formato (400) y de significado se tratan por separado</td></tr>
+      <tr><td>Adoptar un estándar sectorial con un consumidor real</td><td>Aplicado</td><td>Comprobante del SRI, porque la facturación en Ecuador lo exige</td></tr>
+      <tr><td>Moneda siempre explícita</td><td>Aplicado</td><td>Contrato y XML del SRI</td></tr>
+      <tr><td>Modelo canónico con N adaptadores</td><td>Aplicado</td><td>ESB y un BFF o adaptador por cliente</td></tr>
+      <tr><td>Versionar el contrato</td><td>Aplicado</td><td>OpenAPI v2 y v3 conviven en <code>packages/contracts</code></td></tr>
+      <tr><td>Validar automáticamente el formato prometido</td><td>Parcial</td><td>Pruebas e2e del contrato con Booking; no hay pruebas de contrato del XML del SRI contra su XSD</td></tr>
+      <tr><td>JSON-LD (schema.org)</td><td>No aplicado</td><td>No hay consumidor que lo pida, como buscadores o marketplaces</td></tr>
+      <tr><td>HAL (<code>_links</code>, <code>_embedded</code>)</td><td>No aplicado</td><td>Las respuestas no llevan hiperenlaces</td></tr>
+      <tr><td>Negociación de contenido (<code>Accept</code>)</td><td>No aplicado</td><td>Cada ruta devuelve un solo formato</td></tr>
+    </tbody>
+  </table>
+  <p>Según el criterio del libro, no adoptar JSON-LD ni HAL es correcto mientras ningún consumidor real los pida: adoptarlos "por si acaso" sería sobreingeniería.</p>
+
+  <p class="src">Fuente: <code>apps/esb/src/routes.ts</code>, <code>apps/esb/src/app.ts</code>, <code>apps/esb/src/soap.ts</code>, <code>apps/services/ms-invoicing/src/application/invoice-xml.ts</code>, <code>apps/services/ms-invoicing/src/application/access-key.ts</code>, <code>apps/services/ms-invoicing/src/application/sri-queue.ts</code>, <code>apps/sri-mock/src/index.ts</code>, <code>packages/platform/src/messaging.ts</code>, <code>packages/platform/src/problem-details.ts</code>, <code>packages/contracts/openapi/atracciones-openapi-v3.yaml</code>, <code>apps/services/ms-inventory/src/application/booking-stock-sync.ts</code>. Teoría: Semana 12, Libro de la clase.</p>
+</main>
+<script src="secuencia.js"></script>
+<script>dibujar('sri', {"titulo":"Adaptador SOAP hacia el SRI","carriles":[{"id":"inv","nombre":"ms-invoicing","detalle":"factura en JSON"},{"id":"esb","nombre":"ESB","detalle":"adaptador SOAP"},{"id":"sri","nombre":"SRI","detalle":"SOAP 1.1 / XML"}],"pasos":[{"de":"inv","a":"inv","texto":"arma XML factura v1.1.0"},{"de":"inv","a":"inv","texto":"clave de acceso (49 dígitos)"},{"de":"inv","a":"esb","texto":"sri.validarComprobante (JSON)"},{"de":"esb","a":"esb","texto":"JSON → sobre SOAP + correlation_id"},{"de":"esb","a":"sri","texto":"validarComprobante (XML)"},{"de":"sri","a":"esb","texto":"RECIBIDA (XML)","tipo":"respuesta"},{"de":"esb","a":"inv","texto":"respuesta → JSON","tipo":"respuesta"},{"de":"inv","a":"esb","texto":"sri.autorizacionComprobante"},{"de":"esb","a":"sri","texto":"autorizacionComprobante (XML)"},{"de":"sri","a":"inv","texto":"AUTORIZADO → JSON","tipo":"respuesta"},{"seccion":"Si el SRI no responde o rechaza"},{"de":"esb","a":"inv","texto":"timeout: reintento a 1, 2, 4 y 8 min","tipo":"fallo"},{"de":"sri","a":"inv","texto":"rechazo: RECHAZADA, la revisa un ADMIN","tipo":"fallo"}]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

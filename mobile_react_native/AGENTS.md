@@ -26,7 +26,9 @@ Run lint and typecheck before declaring any task done.
 ## Navigation
 
 - Use `@react-navigation/native-stack` only (course requirement). Do NOT use Expo Router or bottom tabs.
-- The project plan is `../PalnBFF/PLAN_MIGRACION_REACT_NATIVE.md`. Never modify anything outside `mobile_react_native/`.
+- The project plans are `../PalnBFF/PLAN_MIGRACION_REACT_NATIVE.md` (the app) and `../PalnBFF/PLAN_BFF_MOVIL.md` (its BFF).
+- The app talks to the API Gateway only: `/api/v3/auth` for the session and `/mobile/v1` (the mobile BFF, `../apps/mobile-bff`) for everything else. Never call the Partner API, GraphQL or a microservice directly, and never put an `X-API-Key` or any secret in the app.
+- Do not modify anything outside `mobile_react_native/` unless the user approves a written plan that lists those files (as `PLAN_BFF_MOVIL.md` does for the BFF, the Gateway and the deployment files).
 
 ## Building with EAS
 

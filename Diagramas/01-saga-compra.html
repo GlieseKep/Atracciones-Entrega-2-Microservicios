@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saga de compra: un clic, cinco servicios</title>
+<meta name="claude:search" content="Diagrama de secuencia de TourGirls: Saga de compra: un clic, cinco servicios. Carriles verticales por componente, pasos numerados y una tabla de qué pasa si algo falla.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html" aria-current="page">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Saga de compra: un clic, cinco servicios</h1>
+  <p class="lead">Al confirmar, la app hace un solo <code>POST /mobile/v1/reservas</code>. ms-booking orquesta la compra paso a paso y, si uno falla, deshace los anteriores en orden inverso. El pago se confirma después, por un evento.</p>
+  <div class="legend"><span><i style="border-color:var(--call)"></i>llamada</span><span><i style="border-color:var(--soft);border-top-style:dashed"></i>respuesta</span><span><i style="border-color:var(--event);border-top-style:dotted"></i>evento (RabbitMQ)</span><span><i style="border-color:var(--fail)"></i>fallo o compensación</span></div>
+  <figure>
+    <div class="scroll" id="diagrama"></div>
+    <figcaption>Llamadas síncronas en azul, respuestas punteadas, eventos de RabbitMQ en ámbar y compensaciones en rojo. Todas las llamadas entre servicios pasan por el ESB; se omite en el dibujo para que se lea mejor.</figcaption>
+  </figure>
+  <h2>Si algo falla</h2>
+  <table class="stack">
+    <thead><tr><th>Situación</th><th>Qué hace el sistema</th><th>Qué ve el usuario</th></tr></thead>
+    <tbody><tr><td>La atracción no existe</td><td>Nada que deshacer</td><td>404 <code>ATTRACTION_NOT_FOUND</code></td></tr><tr><td>No hay cupos en el turno</td><td>Se cancela la orden</td><td>409 <code>OUT_OF_STOCK</code>: la app ofrece otro horario</td></tr><tr><td>Falla al guardar la reserva</td><td>Se liberan los cupos y se cancela la orden</td><td>Error del servidor; la app reintenta con la misma clave</td></tr><tr><td>Falla al iniciar el pago</td><td>Reserva CANCELLED, cupos liberados, orden cancelada</td><td>Error; la reserva cancelada queda en Mis Reservas</td></tr><tr><td>Pago rechazado (evento)</td><td>Cupos liberados, reserva CANCELLED</td><td>El voucher pasa a &quot;cancelada sin cobro&quot;</td></tr><tr><td>Nadie paga en 30 min</td><td>Order cancela la orden huérfana; Booking marca EXPIRED y libera cupos</td><td>La reserva aparece Vencida</td></tr></tbody>
+  </table>
+  <p class="src">Fuente: <code>apps/services/ms-booking/src/application/purchase-flow.ts</code>, <code>apps/services/ms-booking/src/application/payment-events.ts</code>, <code>apps/services/ms-booking/src/application/lifecycle.ts</code>, <code>apps/services/ms-order/src/application/stale-orders.ts</code>, <code>apps/services/ms-payment/src/integration/gateways/simulated-gateway.ts</code>, <code>apps/mobile-bff/src/routes.ts</code>.</p>
+</main>
+<script src="secuencia.js"></script>
+<script>dibujar('diagrama', {"titulo":"Saga de compra: un clic, cinco servicios","carriles":[{"id":"app","nombre":"App móvil","detalle":"React Native"},{"id":"bff","nombre":"mobile-bff","detalle":"/mobile/v1"},{"id":"booking","nombre":"ms-booking","detalle":"orquesta la saga"},{"id":"catalog","nombre":"ms-catalog"},{"id":"order","nombre":"ms-order"},{"id":"inventory","nombre":"ms-inventory","detalle":"cupos"},{"id":"payment","nombre":"ms-payment"},{"id":"pasarela","nombre":"Pasarela simulada","detalle":"webhook firmado"},{"id":"bus","nombre":"RabbitMQ","detalle":"eventos"}],"pasos":[{"seccion":"Compra síncrona (la app espera hasta 45 s)"},{"de":"app","a":"bff","texto":"POST /reservas + Idempotency-Key"},{"de":"bff","a":"booking","texto":"createReservation (vía ESB)"},{"nota":"Idempotencia: la misma clave y el mismo body devuelven la respuesta guardada","en":"booking"},{"de":"booking","a":"catalog","texto":"valida la atracción"},{"de":"booking","a":"order","texto":"crea la orden (CREADA)"},{"de":"booking","a":"inventory","texto":"reserva cupos del turno"},{"de":"booking","a":"booking","texto":"guarda la reserva PENDING"},{"de":"booking","a":"payment","texto":"inicia el pago"},{"de":"payment","a":"pasarela","texto":"cobro simulado"},{"de":"booking","a":"bff","texto":"201: reserva PENDING","tipo":"respuesta"},{"de":"bff","a":"app","texto":"voucher en \"Confirmando pago…\"","tipo":"respuesta"},{"seccion":"Confirmación asíncrona (la app relee cada 5 s)"},{"de":"pasarela","a":"payment","texto":"webhook firmado (HMAC)","tipo":"evento"},{"de":"payment","a":"bus","texto":"payment.PagoAprobado","tipo":"evento"},{"de":"bus","a":"booking","texto":"PENDING → CONFIRMED","tipo":"evento"},{"de":"bus","a":"order","texto":"orden PAGADA → OrdenPagada","tipo":"evento"},{"nota":"ms-invoicing escucha order.OrdenPagada y emite la factura electrónica al SRI","en":["order","payment"]},{"de":"app","a":"bff","texto":"GET /reservas/:id → CONFIRMED + QR"},{"seccion":"Si el pago se rechaza (tarjeta terminada en 0000)"},{"de":"payment","a":"bus","texto":"payment.PagoRechazado","tipo":"fallo"},{"de":"bus","a":"booking","texto":"libera cupos → CANCELLED","tipo":"fallo"}]});</script>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,q=c;while(q=q.previousElementSibling)i+=q.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</body>
+</html>

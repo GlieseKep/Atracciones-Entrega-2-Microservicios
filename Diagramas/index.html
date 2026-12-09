@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Diagramas de flujo</title>
+<meta name="claude:search" content="Índice de los diagramas de flujo de TourGirls: saga de compra, cancelación con reembolso, check-in con QR, idempotencia y sesión de la app móvil. Tarjetas que enlazan a cada diagrama de secuencia.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main class="band">
+  <nav aria-label="Diagramas"><a href="index.html" aria-current="page">Índice</a><a href="06-contexto.html">Contexto</a><a href="07-despliegue.html">Despliegue</a><a href="08-estados.html">Estados</a><a href="09-eventos.html">Eventos</a><a href="01-saga-compra.html">Saga de compra</a><a href="02-cancelacion.html">Cancelación</a><a href="03-checkin-qr.html">Check-in con QR</a><a href="04-idempotencia-app.html">Idempotencia</a><a href="05-sesion-app.html">Sesión de la app</a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html">Semana 10</a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html">Semana 11</a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html">Semana 12</a></nav>
+  <h1>Diagramas de flujo de TourGirls</h1>
+  <p class="lead">Cinco flujos del sistema, dibujados a partir del código del repositorio. Cada uno es un diagrama de secuencia con su tabla de fallos y los archivos de los que sale.</p>
+  <div class="cards"><a href="06-contexto.html"><b>Contexto del sistema</b><span>Actores y sistemas externos: Booking, SRI, pasarela y broker, con el canal de cada uno.</span></a><a href="07-despliegue.html"><b>Despliegue en Azure</b><span>Una App Service con todos los procesos y puertos, PostgreSQL, CloudAMQP, el portal estático y GitHub Actions.</span></a><a href="08-estados.html"><b>Estados de la reserva</b><span>PENDING → CONFIRMED → CHECKED_IN → COMPLETED, cancelación y vencimiento; y los estados de orden, pago y factura.</span></a><a href="09-eventos.html"><b>Catálogo de eventos</b><span>Matriz de productores y consumidores en RabbitMQ, outbox, reintentos y DLQ.</span></a><a href="01-saga-compra.html"><b>Saga de compra: un clic, cinco servicios</b><span>Al confirmar, la app hace un solo <code>POST /mobile/v1/reservas</code>.</span></a><a href="02-cancelacion.html"><b>Cancelación con reembolso</b><span>El cliente cancela desde la app hasta 24 h antes del turno.</span></a><a href="03-checkin-qr.html"><b>Check-in con el QR firmado</b><span>El voucher que muestra la app es un JSON en base64url firmado con HMAC.</span></a><a href="04-idempotencia-app.html"><b>Idempotencia: por qué no se duplica una reserva</b><span>La app genera una <code>Idempotency-Key</code> por intento de compra y la reutiliza mientras el resultado sea incierto.</span></a><a href="05-sesion-app.html"><b>Sesión de la app: login, renovación y cierre</b><span>El token de acceso dura 15 minutos y vive solo en memoria.</span></a><a href="Semana%2010%20-%20Libro%20de%20la%20clase.html"><b>Semana 10 - Libro de la clase</b><span>Observabilidad: tres pilares, propagación del <code>correlation_id</code>, semáforo de salud y qué falta frente a OpenTelemetry.</span></a><a href="Semana%2011%20-%20Libro%20de%20la%20clase.html"><b>Semana 11 - Libro de la clase</b><span>Seguridad: JWT, roles y reglas por dueño, credencial por tramo, bcrypt, auditoría y OWASP.</span></a><a href="Semana%2012%20-%20Libro%20de%20la%20clase.html"><b>Semana 12 - Libro de la clase</b><span>Interoperabilidad: tres niveles, ESB como modelo canónico, comprobante del SRI y decisiones semánticas.</span></a></div>
+</main>
+</body>
+</html>

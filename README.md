@@ -14,6 +14,8 @@ El sistema está construido como **microservicios** (16 servicios `ms-*`, una ba
 | API Gateway | NestJS 11 + `http-proxy-middleware` | `apps/gateway` |
 | Partner API (contrato v3) | Express, validada contra el YAML | `apps/partner-api` |
 | GraphQL del portal | Apollo Server | `apps/graphql` |
+| App móvil (Android) | React Native + Expo + TypeScript | `mobile_react_native` |
+| BFF de la app móvil | Express | `apps/mobile-bff` |
 | Enterprise Service Bus | Express + `opossum` (circuit breaker) | `apps/esb` |
 | Microservicios | Node.js 22 + TypeORM + PostgreSQL | `apps/services/ms-*` |
 | Código compartido | TypeScript | `packages/platform` |
@@ -22,15 +24,49 @@ El sistema está construido como **microservicios** (16 servicios `ms-*`, una ba
 ## Contenido
 
 1. [Arquitectura](#arquitectura)
-2. [Componentes](#componentes)
-3. [Estructura del repositorio](#estructura-del-repositorio)
-4. [Patrones de diseño e integración](#patrones-de-diseño-e-integración)
-5. [Flujos principales](#flujos-principales)
-6. [Seguridad](#seguridad)
-7. [Desarrollo local](#desarrollo-local)
-8. [Scripts](#scripts)
-9. [Calidad y CI](#calidad-y-ci)
-10. [Despliegue](#despliegue)
+   - [Capas de la solución](#capas-de-la-solución)
+   - [Comunicación](#comunicación)
+2. [Diagramas](#diagramas)
+   - [Estructura del sistema](#estructura-del-sistema)
+   - [Flujos](#flujos)
+   - [Temas de clase aplicados al proyecto](#temas-de-clase-aplicados-al-proyecto)
+3. [Componentes](#componentes)
+   - [Borde e integración](#borde-e-integración)
+   - [Microservicios](#microservicios-appsservicesms-)
+   - [Suscripciones al bus](#suscripciones-al-bus)
+4. [Estructura del repositorio](#estructura-del-repositorio)
+5. [Patrones de diseño e integración](#patrones-de-diseño-e-integración)
+   - [Integración y comunicación](#integración-y-comunicación)
+   - [Datos y consistencia](#datos-y-consistencia)
+   - [Organización del código](#organización-del-código)
+6. [Flujos principales](#flujos-principales)
+   - [Petición autenticada](#petición-autenticada-portal-o-socio)
+   - [Compra (saga)](#compra-saga)
+   - [Cancelación con reembolso y check-in](#cancelación-con-reembolso-y-check-in)
+   - [Stock hacia Booking Prototipo](#stock-hacia-booking-prototipo)
+7. [Seguridad](#seguridad)
+8. [Desarrollo local](#desarrollo-local)
+9. [Scripts](#scripts)
+10. [Calidad y CI](#calidad-y-ci)
+11. [Despliegue](#despliegue)
+
+### Índice por tema
+
+| Tema | Dónde está en este README | Diagrama |
+|---|---|---|
+| Arquitectura y capas | [Capas de la solución](#capas-de-la-solución) | [06-contexto](Diagramas/06-contexto.html) |
+| Despliegue en Azure | [Despliegue](#despliegue) | [07-despliegue](Diagramas/07-despliegue.html) |
+| Microservicios y bases de datos | [Microservicios](#microservicios-appsservicesms-) | [Tablas](Plan/microservicios_tablas_v2.html) |
+| API Gateway y BFF | [Borde e integración](#borde-e-integración) | [06-contexto](Diagramas/06-contexto.html) |
+| ESB, protocolos y circuit breaker | [Integración y comunicación](#integración-y-comunicación) | [Semana 12](Diagramas/Semana%2012%20-%20Libro%20de%20la%20clase.html) |
+| Eventos y RabbitMQ | [Suscripciones al bus](#suscripciones-al-bus) | [09-eventos](Diagramas/09-eventos.html) |
+| Saga, outbox e idempotencia | [Datos y consistencia](#datos-y-consistencia) | [01-saga-compra](Diagramas/01-saga-compra.html), [04-idempotencia-app](Diagramas/04-idempotencia-app.html) |
+| Estados de reserva, orden, pago y factura | [Flujos principales](#flujos-principales) | [08-estados](Diagramas/08-estados.html) |
+| Cancelación y check-in | [Cancelación con reembolso y check-in](#cancelación-con-reembolso-y-check-in) | [02-cancelacion](Diagramas/02-cancelacion.html), [03-checkin-qr](Diagramas/03-checkin-qr.html) |
+| Integración con Booking | [Stock hacia Booking Prototipo](#stock-hacia-booking-prototipo) | [06-contexto](Diagramas/06-contexto.html) |
+| Seguridad (JWT, roles, HMAC) | [Seguridad](#seguridad) | [Semana 11](Diagramas/Semana%2011%20-%20Libro%20de%20la%20clase.html), [05-sesion-app](Diagramas/05-sesion-app.html) |
+| Observabilidad (correlación, logs, salud) | [Integración y comunicación](#integración-y-comunicación) | [Semana 10](Diagramas/Semana%2010%20-%20Libro%20de%20la%20clase.html) |
+| Interoperabilidad (SRI, estándares) | [Comunicación](#comunicación) | [Semana 12](Diagramas/Semana%2012%20-%20Libro%20de%20la%20clase.html) |
 
 ## Arquitectura
 
@@ -94,10 +130,44 @@ Tablas y relaciones de cada microservicio:
 
 | Tipo | Mecanismo | Uso |
 |---|---|---|
-| Síncrona externa | HTTP a través del Gateway | Portal (REST de sesión + GraphQL) y socios (REST v3) |
-| Síncrona interna | ESB (`apps/esb`) | Toda llamada entre componentes: Partner API y GraphQL → servicios, servicio → servicio, servicios → SRI y Booking Central |
+| Síncrona externa | HTTP a través del Gateway | Portal (REST de sesión + GraphQL), app móvil (REST de sesión + BFF móvil `/mobile/v1`) y socios (REST v3) |
+| Síncrona interna | ESB (`apps/esb`) | Toda llamada entre componentes: Partner API, GraphQL y BFF móvil → servicios, servicio → servicio, servicios → SRI y Booking Central |
 | Asíncrona | RabbitMQ (`packages/platform/src/messaging.ts`) | Saga de la compra, facturación, bitácora, promedios de reseñas, precios y vaciado de cachés |
 | Directa (excepción) | REST con `X-API-Key` | ms-inventory envía el stock a Booking Prototipo (`POST /api/v3/inventory/stock`), con reintentos desde su outbox |
+
+## Diagramas
+
+Páginas HTML en [Diagramas/](Diagramas/), hechas a partir del código del repositorio. Se abren en el navegador
+(GitHub solo muestra el código fuente); la portada es [Diagramas/index.html](Diagramas/index.html). Todas comparten
+[estilo.css](Diagramas/estilo.css), [cajas.js](Diagramas/cajas.js) (cajas y flechas) y
+[secuencia.js](Diagramas/secuencia.js) (diagramas de secuencia).
+
+### Estructura del sistema
+
+| Diagrama | Qué muestra |
+|---|---|
+| [06 · Contexto del sistema](Diagramas/06-contexto.html) | Actores y sistemas externos (Booking Prototipo, Booking Central, SRI, pasarela, broker) y el canal de cada uno |
+| [07 · Despliegue en Azure](Diagramas/07-despliegue.html) | La App Service con todos los procesos y puertos, PostgreSQL, CloudAMQP, el portal estático y GitHub Actions |
+| [08 · Estados](Diagramas/08-estados.html) | Ciclo de la reserva (PENDING → CONFIRMED → CHECKED_IN → COMPLETED, cancelación y vencimiento) y estados de orden, pago y factura |
+| [09 · Catálogo de eventos](Diagramas/09-eventos.html) | Matriz de productores y consumidores en RabbitMQ, outbox, reintentos y DLQ |
+
+### Flujos
+
+| Diagrama | Qué muestra |
+|---|---|
+| [01 · Saga de compra](Diagramas/01-saga-compra.html) | Un `POST /mobile/v1/reservas` que recorre catálogo, orden, inventario y pago, con sus compensaciones |
+| [02 · Cancelación con reembolso](Diagramas/02-cancelacion.html) | Cancelación hasta 24 h antes, reembolso, liberación de cupos y nota de crédito |
+| [03 · Check-in con QR](Diagramas/03-checkin-qr.html) | Voucher firmado con HMAC, verificación y aviso a Booking Central |
+| [04 · Idempotencia](Diagramas/04-idempotencia-app.html) | Por qué un reintento con la misma `Idempotency-Key` no duplica la reserva |
+| [05 · Sesión de la app](Diagramas/05-sesion-app.html) | Login, renovación del token de 15 min y cierre de sesión |
+
+### Temas de clase aplicados al proyecto
+
+| Página | Tema |
+|---|---|
+| [Semana 10 · Libro de la clase](Diagramas/Semana%2010%20-%20Libro%20de%20la%20clase.html) | Observabilidad: logs JSON, propagación del `correlation_id`, semáforo de salud y lo que falta frente a OpenTelemetry |
+| [Semana 11 · Libro de la clase](Diagramas/Semana%2011%20-%20Libro%20de%20la%20clase.html) | Seguridad: JWT, roles y reglas por dueño, credencial por tramo, bcrypt, HMAC, auditoría y OWASP |
+| [Semana 12 · Libro de la clase](Diagramas/Semana%2012%20-%20Libro%20de%20la%20clase.html) | Interoperabilidad: tres niveles, ESB como modelo canónico, comprobante del SRI y decisiones semánticas |
 
 ## Componentes
 
@@ -108,6 +178,7 @@ Tablas y relaciones de cada microservicio:
 | API Gateway | `apps/gateway` | 3000 | Único punto de entrada público. Autentica, firma el principal interno, agrega `X-Correlation-Id`, limita la tasa y reenvía |
 | Partner API | `apps/partner-api` | 3100 | Implementa el contrato OpenAPI v3 para Booking Prototipo; valida cada petición contra el YAML |
 | GraphQL | `apps/graphql` | 3200 | API del portal: un campo por operación del ESB, caché de lecturas públicas, límites de profundidad y complejidad |
+| BFF móvil | `apps/mobile-bff` | 3400 | API de la app móvil (`/mobile/v1`): catálogo, turnos, compra, mis reservas y cancelación sobre operaciones existentes del ESB, con caché de lecturas públicas. Sin lógica de negocio |
 | ESB | `apps/esb` | 3300 | Enruta `servicio.operación` y traduce JSON a REST, RPC del `.proto` o SOAP. Sin lógica de negocio |
 | SRI simulado | `apps/sri-mock` | 4091 | Web services SOAP offline del SRI (recepción y autorización) |
 | Booking simulado | `apps/booking-mock` | 4090 / 50051 | Booking Central falso, solo para probar en local sin el socio |
@@ -157,6 +228,7 @@ apps/
   gateway/              API Gateway (NestJS): app.ts, authentication.ts, config.ts
   partner-api/          Contrato v3 para socios: routes.ts, handlers/, contract.ts (validación contra el YAML)
   graphql/              GraphQL del portal: schema.ts, operations.ts, resolvers.ts, limits.ts
+  mobile-bff/           BFF de la app móvil: routes.ts (rutas /mobile/v1), app.ts, config.ts
   esb/                  ESB: routes.ts (junta las rutas de cada servicio), soap.ts, app.ts (breaker y timeouts)
   sri-mock/             Simulador SOAP del SRI
   booking-mock/         Booking Central simulado (solo local)
@@ -172,12 +244,15 @@ packages/
   platform/             Código transversal: correlation, principal, esb-client, messaging (bus), cache,
                         problem-details, rpc-http, sri, health, logging, persistence/outbox-relay
 AtraccionesService-web/ Portal (React): src/api (cliente REST + GraphQL), features, pages
+mobile_react_native/    App móvil (Expo): src/api (sesión + BFF móvil), screens, hooks, auth
+PalnBFF/                Guía RDA3, plan de la app móvil y plan del BFF móvil
 infra/                  docker-compose.yml (PostgreSQL, RabbitMQ, Redis) y scripts de bases
 tools/                  launcher.mjs (arranca todo en un proceso), migrate-services.mjs, local-db.mjs,
                         package-microservices.mjs, create-admin.mjs, create-api-key.mjs
 test/                   Pruebas de integración y de sistema (E2E del contrato v3 en test/system/v3)
 Plan/                   Contratos (OpenAPI, .proto, SQL) por servicio, planes y diagramas
 Calidad/                Plan de pruebas, defectos, cobertura y KPIs de CI
+Diagramas/              Diagramas HTML de estructura, flujos y temas de clase (portada: index.html)
 ```
 
 ## Patrones de diseño e integración
@@ -187,8 +262,8 @@ Calidad/                Plan de pruebas, defectos, cobertura y KPIs de CI
 | Patrón | Dónde | Para qué |
 |---|---|---|
 | **API Gateway** | `apps/gateway/src/app.ts` | Un único punto de entrada: autenticación, correlación, CORS, límite de tasa y enrutamiento centralizados |
-| **Reverse Proxy** | `proxy()` en `apps/gateway/src/app.ts` (`http-proxy-middleware`) | Reenvía `/api/v3/auth/*` → Identity, `/api/v3/*` → Partner API y `/graphql` → GraphQL, inyectando las cabeceras de contexto; si el destino no responde, 503 en ProblemDetails |
-| **Backend for Frontend (BFF)** | `apps/graphql` (portal) y `apps/partner-api` (socios) | Una API adaptada a cada tipo de cliente: GraphQL expone solo las operaciones del portal; Partner API, solo el contrato v3 |
+| **Reverse Proxy** | `proxy()` en `apps/gateway/src/app.ts` (`http-proxy-middleware`) | Reenvía `/api/v3/auth/*` → Identity, `/api/v3/*` → Partner API, `/graphql` → GraphQL y `/mobile/*` → BFF móvil, inyectando las cabeceras de contexto; si el destino no responde, 503 en ProblemDetails |
+| **Backend for Frontend (BFF)** | `apps/graphql` (portal), `apps/mobile-bff` (app móvil) y `apps/partner-api` (socios) | Una API adaptada a cada tipo de cliente: GraphQL expone solo las operaciones del portal; el BFF móvil, las rutas REST de la vista del cliente en el celular; Partner API, solo el contrato v3 |
 | **Enterprise Service Bus** | `apps/esb/src/routes.ts`, `app.ts` | Mediación y enrutamiento de todas las llamadas síncronas internas por `servicio.operación` |
 | **Protocol Translator / Adapter** | `apps/esb/src/app.ts`, `soap.ts` | El llamador siempre envía JSON; el ESB lo traduce a REST, RPC del `.proto` o SOAP (SRI) |
 | **Circuit Breaker** | `opossum` en `apps/esb/src/app.ts` | Corta las llamadas a un destino que falla (50 % de errores) y lo reintenta pasados 10 s |
@@ -293,7 +368,7 @@ Cliente ──► Gateway ─ genera X-Correlation-Id
 - **Token de servicio**: el ESB envía `X-Service-Token` (`SERVICE_TOKEN`) a las rutas `/internal/**` de los
   servicios; nadie de afuera puede llamarlas.
 - **Webhook de pago** firmado con HMAC (`WEBHOOK_SECRET`).
-- **Límite de tasa** por IP en `/api/v3/auth` y `/graphql`; el contrato con Booking no responde 429.
+- **Límite de tasa** por IP en `/api/v3/auth`, `/graphql` y `/mobile/*`; el contrato con Booking no responde 429.
 - **GraphQL** con límites de profundidad y de complejidad de las consultas.
 
 ## Desarrollo local
@@ -346,7 +421,7 @@ Clave de API para un socio: `node tools/create-api-key.mjs --codigo BOOKING_PROT
 ## Despliegue
 
 Todo el backend corre en **una sola App Service** (`tourgirls-gateway-mm`): `tools/launcher.mjs` arranca el Gateway
-en el puerto público y el resto (Partner API, GraphQL, ESB, SRI simulado y los 16 microservicios) en puertos internos
+en el puerto público y el resto (Partner API, GraphQL, BFF móvil, ESB, SRI simulado y los 16 microservicios) en puertos internos
 de `127.0.0.1`. El portal se publica en Azure Static Web Apps. Ambos se despliegan solos con cada push a `main`.
 
 | Servicio | URL |
@@ -354,6 +429,7 @@ de `127.0.0.1`. El portal se publica en Azure Static Web Apps. Ambos se desplieg
 | Portal web | https://nice-bay-0fae5090f.3.azurestaticapps.net/ |
 | Gateway | https://tourgirls-gateway-mm.azurewebsites.net |
 | Contrato v3 (socios) | https://tourgirls-gateway-mm.azurewebsites.net/api/v3 |
+| BFF de la app móvil | https://tourgirls-gateway-mm.azurewebsites.net/mobile/v1 |
 | Salud | https://tourgirls-gateway-mm.azurewebsites.net/health |
 
 Guía de despliegue: [Plan/DESPLIEGUE_AZURE_MICROSERVICIOS.md](Plan/DESPLIEGUE_AZURE_MICROSERVICIOS.md).
